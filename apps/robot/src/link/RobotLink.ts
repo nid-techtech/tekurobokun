@@ -6,6 +6,7 @@
 // 無効・無効化済みのトークンでauth_requiredを受けたら、トークンを消す（接続先は残す）。
 
 import {
+  PROTOCOL_VERSION,
   parseServerMessage,
   type RobotMessage,
   type ServerMessage,
@@ -167,7 +168,7 @@ export class RobotLink {
   /** トークンは、いまの接続先が保存した接続先と同じときだけ付ける。 */
   private hello(): void {
     const token = this.credentials.url() === this.currentUrl ? this.credentials.token() : null;
-    this.send({ type: "hello", role: "robot", token });
+    this.send({ type: "hello", protocol: PROTOCOL_VERSION, role: "robot", token });
   }
 
   private sendPair(): void {

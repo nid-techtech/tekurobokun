@@ -10,7 +10,7 @@ export function displayStateFor(
   status: StatusMessage | null,
   playing = false,
 ): DisplayState {
-  if (!connected || !status?.health.llm || !status.health.tts) return "SLEEP";
+  if (!connected || !status?.health.llm || status.health.tts === "down") return "SLEEP";
   if (status.inputSource === ROBOT_SOURCE && !status.health.stt) return "SLEEP";
   switch (status.session) {
     case "listening":

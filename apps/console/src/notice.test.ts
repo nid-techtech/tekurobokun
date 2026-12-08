@@ -3,10 +3,10 @@ import type { Health } from "@tekurobokun/protocol";
 import { isViewOnly, type NoticeInput, noticeFor } from "./notice.ts";
 
 const health = (h: Partial<Health> = {}): Health => ({
-  backend: true,
-  llm: true,
-  tts: true,
   stt: true,
+  llm: true,
+  search: true,
+  tts: "running",
   robot: true,
   ...h,
 });
@@ -26,6 +26,14 @@ describe("noticeFor", () => {
     expect(
       noticeFor(input({ status: { inputSource: "tablet", health: health({ robot: false }) } })),
     ).toBeNull();
+    // 声が休止・起動中でも、検索が落ちていても、入力ページは使える（S01fはttsがdownのときだけ）
+    for (const h of [
+      { tts: "sleeping" },
+      { tts: "starting" },
+      { search: false },
+    ] as Partial<Health>[]) {
+      expect(noticeFor(input({ status: { inputSource: "tablet", health: health(h) } }))).toBeNull();
+    }
   });
 
   test("切断中・welcomeやstatusがまだ届かないときはS01f", () => {
@@ -35,7 +43,7 @@ describe("noticeFor", () => {
   });
 
   test("LLM・VOICEVOXのどちらかが応答しないときもS01f（別の端末が有効でも、こちらを優先）", () => {
-    for (const h of [{ llm: false }, { tts: false }]) {
+    for (const h of [{ llm: false }, { tts: "down" }] as Partial<Health>[]) {
       expect(noticeFor(input({ status: { inputSource: "tablet", health: health(h) } }))).toBe(
         "offline",
       );

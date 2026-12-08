@@ -10,15 +10,18 @@ export {
 export {
   isDeviceRole,
   isEmotion,
-  isLlmAlias,
+  isGesture,
   isSessionState,
+  isTtsState,
   parseAdminEvent,
   parseAdminStatus,
   parseClientMessage,
+  parseGestureRequest,
   parseInputSourceRequest,
-  parseLlmModelRequest,
+  parseLogsRange,
   parseMicRequest,
   parsePairingCode,
   parseServerMessage,
+  protocolMismatch,
 } from "./parse.ts";
 export * from "./types.ts";

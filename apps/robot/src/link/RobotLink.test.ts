@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import type { ServerMessage } from "@tekurobokun/protocol";
+import { PROTOCOL_VERSION, type ServerMessage } from "@tekurobokun/protocol";
 import { RobotCredentials, type StorageLike } from "./credentials";
 import { RobotLink, type SocketLike } from "./RobotLink";
 
@@ -86,7 +86,9 @@ describe("RobotLink", () => {
     link.connect();
     expect(sockets[0]?.url).toBe("ws://backend.test/ws");
     sockets[0]?.open();
-    expect(sockets[0]?.json()).toEqual([{ type: "hello", role: "robot", token: "tok" }]);
+    expect(sockets[0]?.json()).toEqual([
+      { type: "hello", protocol: PROTOCOL_VERSION, role: "robot", token: "tok" },
+    ]);
     expect(events).toEqual(["open"]);
     expect(link.connected).toBe(true);
   });
@@ -102,7 +104,8 @@ describe("RobotLink", () => {
       session: "thinking",
       inputSource: "tablet",
       micPaused: false,
-      health: { backend: true, llm: true, tts: true, stt: true, robot: true },
+      gestureEnabled: true,
+      health: { stt: true, llm: true, search: true, tts: "running", robot: true },
     });
     expect(messages).toEqual([expect.objectContaining({ type: "status", session: "thinking" })]);
   });
@@ -140,11 +143,16 @@ describe("RobotLink", () => {
     expect(ws?.url).toBe("wss://tekurobo.example.test/ws");
     ws?.open();
     expect(ws?.json()).toEqual([
-      { type: "hello", role: "robot", token: null },
+      { type: "hello", protocol: PROTOCOL_VERSION, role: "robot", token: null },
       { type: "pair", role: "robot", code: "ABCD-EFGH" },
     ]);
     ws?.receive({ type: "paired", token: "new-token" });
-    expect(ws?.json().at(-1)).toEqual({ type: "hello", role: "robot", token: "new-token" });
+    expect(ws?.json().at(-1)).toEqual({
+      type: "hello",
+      protocol: PROTOCOL_VERSION,
+      role: "robot",
+      token: "new-token",
+    });
     expect(storage.data.get(URL_KEY)).toBe("wss://tekurobo.example.test/ws");
     expect(storage.data.get(TOKEN_KEY)).toBe("new-token");
     expect(link.paired).toBe(true);
@@ -186,7 +194,12 @@ describe("RobotLink", () => {
     expect(sockets[1]?.url).toBe("ws://192.168.0.20:8787/ws");
     sockets[1]?.open();
     // 保存した接続先と違うため、トークンは付けない
-    expect(sockets[1]?.json()[0]).toEqual({ type: "hello", role: "robot", token: null });
+    expect(sockets[1]?.json()[0]).toEqual({
+      type: "hello",
+      protocol: PROTOCOL_VERSION,
+      role: "robot",
+      token: null,
+    });
     expect(timers).toHaveLength(0);
   });
 
@@ -211,7 +224,12 @@ describe("RobotLink", () => {
     link.connect();
     sockets[0]?.open();
     expect(sockets[0]?.url).toBe("ws://127.0.0.1:8787/ws");
-    expect(sockets[0]?.json()[0]).toEqual({ type: "hello", role: "robot", token: "dev" });
+    expect(sockets[0]?.json()[0]).toEqual({
+      type: "hello",
+      protocol: PROTOCOL_VERSION,
+      role: "robot",
+      token: "dev",
+    });
     sockets[0]?.receive({ type: "auth_required", reason: "invalid" });
     expect(link.paired).toBe(false);
   });

@@ -3,6 +3,7 @@
 // 接続ごとに、登録済みの端末かどうか・役割（console・robot）を覚え、メッセージをConversationSessionへ渡し、配信する。
 //
 // 登録とトークン（imple 3節・4節）：
+// - helloの版（protocol）がPROTOCOL_VERSIONと違えば、protocol_mismatchを送って切断する
 // - helloのトークンをDeviceAuthで確かめる。通れば以後の会話のメッセージを受け付け、welcome・statusを送る
 // - トークンがない・無効・無効化済みなら、auth_requiredを送り、helloとpair以外を捨てる（接続は切らない）
 // - pairは登録コードをトークンと交換する。接続元はCF-Connecting-IPヘッダー、なければ接続のアドレス
@@ -15,6 +16,7 @@ import {
   type DeviceRole,
   type PairMessage,
   parseClientMessage,
+  protocolMismatch,
   type ServerMessage,
   type SpeechMessage,
 } from "@tekurobokun/protocol";
@@ -28,6 +30,8 @@ const TOPIC_ALL = "all";
 const TOPIC_ROBOT = "robot";
 /** 無効化で切るときのWebSocketのclose code（アプリ用の範囲） */
 export const CLOSE_REVOKED = 4001;
+/** helloの版が食い違ったときに切る理由のコード */
+export const CLOSE_PROTOCOL_MISMATCH = 4002;
 
 type WsData = {
   /** 登録済みと確かめた役割。確かめるまではnull */
@@ -179,6 +183,12 @@ export class Server {
 
     if (message.type === "hello") {
       if (ws.data.role) return; // 名乗り直しは受け付けない
+      const mismatch = protocolMismatch(message);
+      if (mismatch) {
+        this.send(ws, mismatch);
+        ws.close(CLOSE_PROTOCOL_MISMATCH, "protocol mismatch");
+        return;
+      }
       const result = this.options.auth.verify(message.token);
       // 役割と名前は登録したときのもの。名乗った役割・名前と違うトークンは通さない。
       const name = message.role === "console" ? message.device : "";

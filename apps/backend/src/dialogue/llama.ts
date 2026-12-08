@@ -5,8 +5,9 @@
 // モデルの別名（main・sub）ごとに、モデル名と生成のパラメータを持つ。接続先は1つ
 // （ランチャーが正→副を同じポートで起動し直し、PUT /admin/llm-modelで別名を伝える）。
 
-import type { LlmAlias, Turn } from "@tekurobokun/protocol";
+import type { Turn } from "@tekurobokun/protocol";
 import type { LlmConfig, LlmModelConfig } from "../config.ts";
+import type { LlmAlias } from "../llm_alias.ts";
 import type { SearchResult } from "../search/engine.ts";
 import {
   buildMessages,

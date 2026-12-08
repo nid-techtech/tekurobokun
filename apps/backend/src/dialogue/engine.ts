@@ -8,7 +8,8 @@
 // 防ぐ指示→返事の形式→（2回目）調べた結果、の順に組み立てる。文面はこのフォルダの*.md（コードに日本語を
 // 直書きしないため）。
 
-import { EMOTIONS, type Emotion, isEmotion, type LlmAlias, type Turn } from "@tekurobokun/protocol";
+import { EMOTIONS, type Emotion, isEmotion, type Turn } from "@tekurobokun/protocol";
+import type { LlmAlias } from "../llm_alias.ts";
 import type { SearchResult } from "../search/engine.ts";
 
 export type ReplyOptions = {

@@ -25,6 +25,7 @@
 
 import {
   type BroadcastMessage,
+  type Citation,
   type Emotion,
   type Health,
   type HistoryClearedReason,
@@ -33,6 +34,7 @@ import {
   type SpeechMessage,
   type StatusMessage,
   type Turn,
+  type TurnSearch,
   type Via,
 } from "@tekurobokun/protocol";
 import type { ContentFilter } from "./content_filter.ts";
@@ -211,6 +213,8 @@ export class ConversationSession {
       session: this.state,
       inputSource: this.options.sources.active(),
       micPaused: this.options.sources.micPaused(),
+      // v8には身振りがないため、止めていない（true）とする。身振りの停止はT13-4で足す。
+      gestureEnabled: true,
       health: this.options.health.snapshot(),
     };
   }
@@ -228,7 +232,7 @@ export class ConversationSession {
     // HealthMonitorの定期的な問い合わせで応答が戻れば、自動で受け付けに戻る。
     const health = this.options.health.snapshot();
     if (!health.llm) return "llm_unavailable";
-    if (!health.tts) return "tts_unavailable";
+    if (health.tts === "down") return "tts_unavailable";
     return "accepted";
   }
 
@@ -243,7 +247,7 @@ export class ConversationSession {
     const health = this.options.health.snapshot();
     if (!health.stt) return "stt_unavailable";
     if (!health.llm) return "llm_unavailable";
-    if (!health.tts) return "tts_unavailable";
+    if (health.tts === "down") return "tts_unavailable";
     return null;
   }
 
@@ -331,7 +335,7 @@ export class ConversationSession {
     }
     // 文字にしている間にLLM・VOICEVOXが落ちたら、文字の発言と同じく扱う。
     const health = this.options.health.snapshot();
-    if (!health.llm || !health.tts) {
+    if (!health.llm || health.tts === "down") {
       const reason = health.llm ? "tts_unavailable" : "llm_unavailable";
       this.log(`dropped voice: ${reason}`);
       if (reason === "llm_unavailable") {
@@ -385,12 +389,14 @@ export class ConversationSession {
     this.recordTurn(at, source, via, text, stt, outcome);
     if (outcome.say !== null && outcome.emotion !== null) {
       const { say, emotion } = outcome;
-      turn.reply = { say, emotion, thinkingMs: replyThinkingMs };
+      // v8のLLMは身振りを選ばないため、gestureは "none"。
+      turn.reply = { say, emotion, gesture: "none", thinkingMs: replyThinkingMs };
       this.options.emit({
         type: "turn_replied",
         turnId: turn.id,
         say,
         emotion,
+        gesture: "none",
         thinkingMs: replyThinkingMs,
       });
       if (this.startSpeaking(turn.id, say, emotion, firstIndex)) return;
@@ -542,7 +548,8 @@ export class ConversationSession {
     opts: ReplyOptions,
   ): Promise<Replied> {
     const preSay = first.say;
-    turn.search = { query, preSay, searchMs: null, ok: null };
+    const turnSearch: TurnSearch = { query, preSay, searchMs: null, ok: null, citations: [] };
+    turn.search = turnSearch;
     this.state = "searching";
     this.options.emit({
       type: "turn_search_started",
@@ -556,13 +563,15 @@ export class ConversationSession {
 
     const preSayDone = this.playPreSay(turn.id, preSay, first.emotion);
     const found = await this.runSearch(query);
-    turn.search.searchMs = found.ms;
-    turn.search.ok = found.ok;
+    turnSearch.searchMs = found.ms;
+    turnSearch.ok = found.ok;
+    turnSearch.citations = toCitations(found.results ?? []);
     this.options.emit({
       type: "turn_search_done",
       turnId: turn.id,
       searchMs: found.ms,
       ok: found.ok,
+      citations: [...turnSearch.citations],
     });
     const firstIndex = await preSayDone;
 
@@ -632,7 +641,7 @@ export class ConversationSession {
    */
   private playPreSay(turnId: string, preSay: string, emotion: Emotion): Promise<number> {
     const health = this.options.health.snapshot();
-    const sentences = health.robot && health.tts ? this.options.tts.split(preSay) : [];
+    const sentences = health.robot && health.tts !== "down" ? this.options.tts.split(preSay) : [];
     if (sentences.length === 0) return Promise.resolve(0);
     return new Promise((resolve) => {
       this.startPlayback(turnId, sentences, emotion, 0, () => resolve(sentences.length));
@@ -673,7 +682,7 @@ export class ConversationSession {
     firstIndex: number,
   ): boolean {
     const health = this.options.health.snapshot();
-    if (!health.robot || !health.tts) return false;
+    if (!health.robot || health.tts === "down") return false;
     const sentences = this.options.tts.split(say);
     if (sentences.length === 0) return false;
 
@@ -758,4 +767,11 @@ export class ConversationSession {
       for (const t of removed) this.llmTurnIds.delete(t.id);
     }
   }
+}
+
+/** 検索の結果から、consoleに出す出典を作る（http・httpsのURLだけ） */
+export function toCitations(results: SearchResult[]): Citation[] {
+  return results
+    .filter((r) => /^https?:\/\//i.test(r.url))
+    .map((r) => ({ title: r.title, url: r.url }));
 }

@@ -120,7 +120,7 @@ describe("ConversationLog", () => {
       source: "tablet",
       via: "text",
       text: "3",
-      reply: { say: "やあ。", emotion: "happy", thinkingMs: 1200 },
+      reply: { say: "やあ。", emotion: "happy", gesture: "none", thinkingMs: 1200 },
     });
     expect(new Set(turns.map((t) => t.id)).size).toBe(3);
   });
@@ -221,6 +221,7 @@ describe("parseLogLine・entryToTurn", () => {
       preSay: "ちょっと調べてみるね。",
       searchMs: 1204,
       ok: true,
+      citations: [{ title: "", url: "https://a.example" }],
     });
     expect(entryToTurn(entry(), "x").search).toBeUndefined();
   });
@@ -254,6 +255,7 @@ describe("parseLogLine・entryToTurn", () => {
     expect(entryToTurn(filtered, "x").reply).toEqual({
       say: "やあ。",
       emotion: "happy",
+      gesture: "none",
       thinkingMs: 0,
     });
   });

@@ -1,5 +1,7 @@
 // HealthMonitor：llama-server・VOICEVOX・STTに定期的に問い合わせ、応答の有無を保持する（imple 3節）。
 // 機体の接続の有無もここで持ち、入力ページと機体へ送るHealthを1か所で組み立てる。
+// v9のHealthの形（ttsの状態・search）に合わせて送る。v8のVOICEVOXは休止しないので running か down、
+// 検索（Tavily）は問い合わせないので常に true とする。T13-3以降のServiceHealthで置き換える。
 
 import type { Health } from "@tekurobokun/protocol";
 
@@ -31,7 +33,13 @@ export class HealthMonitor {
   ) {}
 
   snapshot(): Health {
-    return { backend: true, llm: this.llm, tts: this.tts, stt: this.stt, robot: this.robot };
+    return {
+      stt: this.stt,
+      llm: this.llm,
+      search: true,
+      tts: this.tts ? "running" : "down",
+      robot: this.robot,
+    };
   }
 
   /** 値が変わったときに呼ばれる処理を登録する。戻り値で登録を外す。 */
@@ -80,7 +88,7 @@ export class HealthMonitor {
     this.set({ stt: false });
   }
 
-  private set(next: Partial<Pick<Health, "llm" | "tts" | "stt" | "robot">>): void {
+  private set(next: { llm?: boolean; tts?: boolean; stt?: boolean; robot?: boolean }): void {
     const before = JSON.stringify(this.snapshot());
     this.llm = next.llm ?? this.llm;
     this.tts = next.tts ?? this.tts;

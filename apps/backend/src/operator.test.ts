@@ -6,7 +6,7 @@ import { StubAvailability } from "./stub_availability.ts";
 
 function setup(options: { stub?: boolean } = {}) {
   const sources = new InputSourceRegistry(["tablet", "phone"], "tablet");
-  const health: Health = { backend: true, llm: true, tts: true, stt: true, robot: false };
+  const health: Health = { stt: true, llm: true, search: true, tts: "running", robot: false };
   const lines: string[] = [];
   let quits = 0;
   let rechecks = 0;
@@ -18,6 +18,7 @@ function setup(options: { stub?: boolean } = {}) {
       session: "idle",
       inputSource: sources.active(),
       micPaused: sources.micPaused(),
+      gestureEnabled: true,
       health: { ...health },
     }),
     stub: options.stub
@@ -135,7 +136,8 @@ describe("OperatorConsole", () => {
           session: "idle",
           inputSource: "robot",
           micPaused: false,
-          health: { backend: true, llm: true, tts: true, stt: true, robot: false },
+          gestureEnabled: true,
+          health: { stt: true, llm: true, search: true, tts: "running", robot: false },
         }),
         issuePairingCode: issue,
         write: (line) => lines.push(line),

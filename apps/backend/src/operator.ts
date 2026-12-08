@@ -68,7 +68,7 @@ export class OperatorConsole {
       `mic=${sources.micPaused() ? "paused" : "on"}`,
       `session=${session}`,
       `llm=${up(health.llm)}`,
-      `tts=${up(health.tts)}`,
+      `tts=${up(health.tts !== "down")}`,
       `stt=${up(health.stt)}`,
       `robot=${health.robot ? "connected" : "disconnected"}`,
     ].join(" ");

@@ -3,12 +3,8 @@
 // 上書きはオブジェクトを再帰的に合わせ、配列と値はまるごと置き換える。
 
 import { fileURLToPath } from "node:url";
-import {
-  type ConsoleSettings,
-  LLM_ALIASES,
-  type LlmAlias,
-  ROBOT_SOURCE,
-} from "@tekurobokun/protocol";
+import { type ConsoleSettings, ROBOT_SOURCE } from "@tekurobokun/protocol";
+import { LLM_ALIASES, type LlmAlias } from "./llm_alias.ts";
 
 /** リポジトリのルート（apps/backend/src から3つ上）。 */
 export const REPO_ROOT = fileURLToPath(new URL("../../../", import.meta.url));

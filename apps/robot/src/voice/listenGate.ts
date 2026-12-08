@@ -24,7 +24,7 @@ export function shouldListen(c: ListenConditions): boolean {
   const { status } = c;
   if (!c.paired || !c.connected || !status) return false;
   if (status.inputSource !== ROBOT_SOURCE || status.micPaused) return false;
-  if (!status.health.llm || !status.health.tts || !status.health.stt) return false;
+  if (!status.health.llm || status.health.tts === "down" || !status.health.stt) return false;
   // 送った1発話を文字にしている間（バックエンドは聞き取り中のまま）は聞かない。
   if (c.awaitingResult) return false;
   if (status.session !== "idle" && status.session !== "listening") return false;

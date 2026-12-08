@@ -509,9 +509,12 @@ Phaseの推奨: Sonnet・high以上
 
 ## Phase 13: Workersへの土台（スタブで全体が動く）
 Phaseの推奨: Opus・high以上
-- [ ] T13-1 【エージェント】`packages/protocol`をv9の形にする（imple 4節）：整数の`PROTOCOL_VERSION`（`1`）を置き、`hello`で送る。食い違えば`protocol_mismatch`を返して切断する。返事に`gesture`、ログの行に聞き流しの印と出典を足す。`Health`を`stt`・`llm`・`tts`・`search`と機体の接続にし、ttsの状態（稼働中・起動中・休止）を足す。管理用APIの型をv9の一覧にする（正副のLLMとランチャーのハートビートの型は消す）。検証関数と単体テストも直す
+引き継ぎ: T13-1は完了（`bun run check`通過）。次はT13-2（推奨Opus・xhigh以上。`/clear`してから）。Bunのbackend・ランチャー・CLIは、v8の振る舞いのまま型だけv9に合わせてある（T13-1のメモ）。`health.tts`は文字列なので、真偽で判定しない（`=== "down"`）
+- [x] T13-1 【エージェント】`packages/protocol`をv9の形にする（imple 4節）：整数の`PROTOCOL_VERSION`（`1`）を置き、`hello`で送る。食い違えば`protocol_mismatch`を返して切断する。返事に`gesture`、ログの行に聞き流しの印と出典を足す。`Health`を`stt`・`llm`・`tts`・`search`と機体の接続にし、ttsの状態（稼働中・起動中・休止）を足す。管理用APIの型をv9の一覧にする（正副のLLMとランチャーのハートビートの型は消す）。検証関数と単体テストも直す
   - 依存: T12-3
   - メモ: 2.0.0のタグを打ってから着手する
+  - 実施: Opus・high
+  - メモ: protocolに`PROTOCOL_VERSION`・`protocolMismatch`・`parseGestureRequest`・`parseLogsRange`を足した。`protocol`のないhello（v8まで）は0として読み、食い違いにする。出典のURLはhttp・httpsだけ通す。管理用APIのパスは`/admin/api/*`（`/admin/events`はそのまま）。利用側が壊れるため、ユーザーの判断で、利用側をv8の振る舞いのまま型だけ合わせた：Bunのbackendは`gesture: "none"`・`gestureEnabled: true`・`search: true`・ttsは`running`か`down`、出典はTavilyの結果から、`usage`のトークン数と`logCount`は0、LLMの時間切れは`service_down`（`llm timeout …`）、helloの版の食い違いで切断（close 4002）。正副の切り替えのAPIとCLIの`model`をなくし、`LlmAlias`はbackend（`llm_alias.ts`）とランチャーの中に移した（ランチャーの副への切り替えはbackendに伝わらない）。機体とconsoleはhelloで版を送るだけ（`protocol_mismatch`の画面はT13-5）。`CONTRIBUTING.md`から`admin model`の行を消した
 - [ ] T13-2 【エージェント】backendの中身から実行環境を切り出す：`ConversationSession`・`InputSourceRegistry`・`DeviceAuth`・`ContentFilter`・`ConversationLog`が使う時刻・保存（端末・検索回数・会話ログ）・乱数・`fetch`をインターフェースにして注入する形にし、テストはメモリの実装で動かす。振る舞いは変えず、既存の単体テストが通るようにする
   - 推奨: Opus・xhigh以上
   - 依存: T13-1

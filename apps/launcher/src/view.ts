@@ -242,7 +242,7 @@ function inputSection(model: Model, cb: Callbacks): HTMLElement {
 // ===== 外部サービス =====
 
 function externals(model: Model): HTMLElement {
-  const count = model.status?.searchCount.count;
+  const count = model.status?.usage.searchCount;
   return h(
     "div",
     { class: "l-sec" },

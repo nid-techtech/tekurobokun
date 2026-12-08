@@ -221,7 +221,6 @@ bun run admin exchange --role console --device phone   # 入力ページの端�
 bun run admin devices                    # 登録済みの端末（idと接続中かどうか）
 bun run admin revoke {id}                # 登録を解除する
 bun run admin reset                      # LLMに渡す会話の履歴を消す（入力ページに区切りの行が出る）
-bun run admin model main|sub             # LLMのモデルの別名を切り替える（llama-server側のモデルの入れ替えは別に行う）
 ```
 
 バックエンドを起動したターミナルで`p`を押しても、登録コードとQRの中身を出せます。

@@ -58,7 +58,8 @@ const admin = new AdminClient({
   handlers: {
     onStatus: (status) => {
       state.status = status;
-      void watcher?.onStatus(status.llmModel, status.session);
+      // v9の管理用APIは別名を返さないため、ランチャーの別名を渡す（食い違いとして扱わない）。
+      if (watcher) void watcher.onStatus(watcher.alias, status.session);
       void ensureCode();
       draw();
     },
@@ -81,8 +82,9 @@ function deviceName(id: string): string {
 function onAdminEvent(event: AdminEventMessage): void {
   const time = clock(new Date(event.at));
   switch (event.kind) {
-    case "llm_timeout":
-      void watcher?.onLlmTimeout();
+    case "service_down":
+      // v9のできごとにllm_timeoutはない。backendはLLMの時間切れをservice_down（llm timeout …）で知らせる。
+      if (event.detail.startsWith("llm timeout")) void watcher?.onLlmTimeout();
       return;
     case "paired": {
       // detailは「役割 名前 id」
@@ -179,7 +181,8 @@ const watcher: HealthWatcher | null = config
           supervisor.switchService(config.failover.from, config.failover.to, mark),
         switchToMain: () =>
           supervisor.switchService(config.failover.to, config.failover.from, "standby"),
-        setModel: (alias) => admin.setLlmModel(alias),
+        // v9で管理用APIから正副の切り替えをなくしたため、backendには伝えない（Phase 17でランチャーごとなくす）。
+        setModel: async () => {},
         now,
         log: watchLogLine,
         onChange: () => draw(),

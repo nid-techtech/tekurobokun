@@ -9,7 +9,6 @@
 //   bun run admin source NAME             入力元を切り替える（robot か、設定のconsoleの名前）
 //   bun run admin mic pause|resume        機体のマイクを一時停止・再開する
 //   bun run admin reset                   LLMに渡す会話の履歴を消す（区切りの行を出す）
-//   bun run admin model main|sub          LLMのモデルの別名を伝える（ランチャーの正→副の切り替えと同じ）
 
 import { mkdir } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
@@ -18,7 +17,6 @@ import {
   type AdminStatus,
   type DeviceRole,
   isDeviceRole,
-  isLlmAlias,
   type PairingCode,
   parseAdminStatus,
   parsePairingCode,
@@ -38,7 +36,6 @@ const USAGE = [
   "  source NAME",
   "  mic pause|resume",
   "  reset",
-  "  model main|sub",
 ].join("\n");
 
 class CliError extends Error {}
@@ -125,13 +122,16 @@ async function main(argv: string[]): Promise<void> {
     case "status": {
       const s = await getStatus();
       const up = (v: boolean) => (v ? "up" : "DOWN");
+      const { health: h, usage } = s;
       console.log(
         `session=${s.session} input=${s.inputSource} mic=${s.micPaused ? "paused" : "on"}`,
       );
       console.log(
-        `llm=${up(s.health.llm)} (${s.llmModel}) tts=${up(s.health.tts)} stt=${up(s.health.stt)} robot=${s.health.robot ? "connected" : "disconnected"}`,
+        `stt=${up(h.stt)} llm=${up(h.llm)} tts=${h.tts} search=${up(h.search)} robot=${s.robotConnected ? "connected" : "disconnected"} gesture=${s.gestureEnabled ? "on" : "off"}`,
       );
-      console.log(`search=${s.searchCount.count} (${s.searchCount.month}) public=${s.publicUrl}`);
+      console.log(
+        `usage(${usage.month}) search=${usage.searchCount} tokens=${usage.inputTokens}/${usage.outputTokens} logs=${s.logCount} public=${s.publicUrl}`,
+      );
       console.log(`devices=${s.devices.length}`);
       return;
     }
@@ -206,17 +206,6 @@ async function main(argv: string[]): Promise<void> {
     case "reset": {
       await call(ADMIN_PATHS.reset, { method: "POST" });
       console.log("history cleared");
-      return;
-    }
-    case "model": {
-      const alias = args[0];
-      if (!isLlmAlias(alias)) throw new CliError("usage: bun run admin model main|sub");
-      await call(ADMIN_PATHS.llmModel, {
-        method: "PUT",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ alias }),
-      });
-      console.log(`llm model ${alias}`);
       return;
     }
     default:

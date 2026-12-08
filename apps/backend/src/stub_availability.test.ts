@@ -16,21 +16,21 @@ describe("StubAvailability", () => {
       60_000,
     );
     await health.checkNow();
-    expect(health.snapshot()).toMatchObject({ llm: true, tts: true, stt: true });
+    expect(health.snapshot()).toMatchObject({ llm: true, tts: "running", stt: true });
 
     expect(av.toggle("llm")).toBe(false);
     await health.checkNow();
-    expect(health.snapshot()).toMatchObject({ llm: false, tts: true });
+    expect(health.snapshot()).toMatchObject({ llm: false, tts: "running" });
 
     av.toggle("llm");
     av.toggle("tts");
     await health.checkNow();
-    expect(health.snapshot()).toMatchObject({ llm: true, tts: false });
+    expect(health.snapshot()).toMatchObject({ llm: true, tts: "down" });
 
     av.toggle("tts");
     av.toggle("stt");
     await health.checkNow();
-    expect(health.snapshot()).toMatchObject({ llm: true, tts: true, stt: false });
+    expect(health.snapshot()).toMatchObject({ llm: true, tts: "running", stt: false });
     health.markSttDown();
     expect(health.snapshot().stt).toBe(false);
   });

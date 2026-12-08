@@ -147,8 +147,9 @@ const session = new ConversationSession({
   idleResetMs: config.session.idleResetMs,
   record: (entry) => void conversationLog.append(entry),
   onHistoryCleared: (reason) => admin.event("reset", reason),
+  // v9のできごとにllm_timeoutはないため、サービスの停止として知らせる。
   onLlmTimeout: () =>
-    admin.event("llm_timeout", `${dialogue.activeModel()} ${config.llm.timeoutMs}ms`),
+    admin.event("service_down", `llm timeout ${dialogue.activeModel()} ${config.llm.timeoutMs}ms`),
   log,
 });
 // 当日の会話ログの末尾を、表示用の履歴として戻す（LLMに渡す往復は空から始める）。
@@ -156,16 +157,20 @@ session.restoreHistory(await conversationLog.loadRecent(config.historyDisplayTur
 server.attach(session);
 
 function adminStatus(): AdminStatus {
-  const { session: state, inputSource, micPaused, health: h } = session.status();
+  const { session: state, inputSource, micPaused, gestureEnabled, health: h } = session.status();
+  const searches = searcher.monthCount();
   return {
     session: state,
     inputSource,
     micPaused,
+    gestureEnabled,
     health: h,
-    llmModel: dialogue.activeModel(),
-    searchCount: searcher.monthCount(),
+    // v8はトークン数と会話ログの行数を数えない（T13-3のSQLiteの保存で数える）。
+    usage: { month: searches.month, searchCount: searches.count, inputTokens: 0, outputTokens: 0 },
+    logCount: 0,
     devices: auth.devices((id) => server.isConnected(id)),
     publicUrl: config.publicUrl,
+    robotConnected: h.robot,
   };
 }
 
@@ -176,7 +181,6 @@ const admin = new AdminApi({
   status: adminStatus,
   onRevoked: (id) => server.disconnectDevice(id),
   sources,
-  setLlmModel: (alias) => dialogue.setModel(alias),
   reset: () => session.resetHistory(),
   log,
 });

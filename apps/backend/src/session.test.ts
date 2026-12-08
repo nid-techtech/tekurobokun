@@ -1,11 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import type {
-  BroadcastMessage,
-  Health,
-  LlmAlias,
-  SpeechMessage,
-  Turn,
-} from "@tekurobokun/protocol";
+import type { BroadcastMessage, Health, SpeechMessage, Turn } from "@tekurobokun/protocol";
 import { type ContentFilter, WordListFilter } from "./content_filter.ts";
 import type { ClearEntry, LogEntry } from "./conversation_log.ts";
 import {
@@ -17,6 +11,7 @@ import {
   type ReplyOptions,
 } from "./dialogue/engine.ts";
 import { InputSourceRegistry } from "./input_sources.ts";
+import type { LlmAlias } from "./llm_alias.ts";
 import { SearchError, type SearchResult, type WebSearcher } from "./search/engine.ts";
 import { ConversationSession, DEFAULT_LISTENING_TIMEOUT_MS, type Timers } from "./session.ts";
 import { type Recognition, type SpeechRecognizer, SttError } from "./stt/engine.ts";
@@ -197,10 +192,10 @@ function setup(
   const sources = new InputSourceRegistry(["tablet", "phone"], options.active ?? "tablet");
   const health = {
     value: {
-      backend: true,
-      llm: options.llm ?? true,
-      tts: options.tts ?? true,
       stt: options.stt ?? true,
+      llm: options.llm ?? true,
+      search: true,
+      tts: options.tts === false ? "down" : "running",
       robot: options.robot ?? false,
     } as Health,
     snapshot() {
@@ -210,7 +205,7 @@ function setup(
       this.value.llm = false;
     },
     markTtsDown() {
-      this.value.tts = false;
+      this.value.tts = "down";
     },
     markSttDown() {
       this.value.stt = false;
@@ -289,7 +284,14 @@ describe("ConversationSession", () => {
     expect(await done).toBe("accepted");
     expect(session.session).toBe("idle");
     expect(emitted.slice(2)).toEqual([
-      { type: "turn_replied", turnId: "t1", say: "やあ。", emotion: "happy", thinkingMs: 1200 },
+      {
+        type: "turn_replied",
+        turnId: "t1",
+        say: "やあ。",
+        emotion: "happy",
+        gesture: "none",
+        thinkingMs: 1200,
+      },
       expect.objectContaining({ type: "status", session: "idle" }),
     ]);
     expect(session.history()).toEqual([
@@ -299,7 +301,7 @@ describe("ConversationSession", () => {
         source: "tablet",
         via: "text",
         text: "こんにちは",
-        reply: { say: "やあ。", emotion: "happy", thinkingMs: 1200 },
+        reply: { say: "やあ。", emotion: "happy", gesture: "none", thinkingMs: 1200 },
       },
     ]);
   });
@@ -336,7 +338,7 @@ describe("ConversationSession", () => {
     expect(await session.handleUtterance("tablet", "1")).toBe("llm_unavailable");
     health.value.llm = true;
     expect(await session.handleUtterance("tablet", "2")).toBe("tts_unavailable");
-    health.value.tts = true;
+    health.value.tts = "running";
     const done = session.handleUtterance("tablet", "3");
     dialogue.answer("a");
     expect(await done).toBe("accepted");
@@ -448,7 +450,7 @@ describe("ConversationSession（話し中）", () => {
     for (const ttsDownWhileThinking of [false, true]) {
       const { session, dialogue, tts, health } = setup({ robot: ttsDownWhileThinking });
       const done = session.handleUtterance("tablet", "こんにちは");
-      if (ttsDownWhileThinking) health.value.tts = false;
+      if (ttsDownWhileThinking) health.value.tts = "down";
       dialogue.answer("やあ。");
       await done;
       expect(session.session).toBe("idle");
@@ -497,8 +499,8 @@ describe("ConversationSession（話し中）", () => {
     tts.fail();
     await tick();
     expect(session.session).toBe("idle");
-    expect(health.value.tts).toBe(false);
-    expect(lastStatus(emitted)).toMatchObject({ session: "idle", health: { tts: false } });
+    expect(health.value.tts).toBe("down");
+    expect(lastStatus(emitted)).toMatchObject({ session: "idle", health: { tts: "down" } });
   });
 
   test("読み上げる文がない返事は、話し中に入らない", async () => {
@@ -522,8 +524,14 @@ describe("ConversationSession（禁止語）", () => {
       "turn_replied",
       "status",
     ]);
-    expect(emitted[2]).toEqual({ type: "turn_replied", turnId: "t1", ...canned, thinkingMs: 0 });
-    expect(session.history()[0]?.reply).toEqual({ ...canned, thinkingMs: 0 });
+    expect(emitted[2]).toEqual({
+      type: "turn_replied",
+      turnId: "t1",
+      ...canned,
+      gesture: "none",
+      thinkingMs: 0,
+    });
+    expect(session.history()[0]?.reply).toEqual({ ...canned, gesture: "none", thinkingMs: 0 });
   });
 
   test("禁止語に当たった発言は、あとの往復でもLLMに渡さない", async () => {
@@ -550,6 +558,7 @@ describe("ConversationSession（禁止語）", () => {
       type: "turn_replied",
       turnId: "t1",
       ...canned,
+      gesture: "none",
       thinkingMs: 1200,
     });
   });
@@ -710,7 +719,7 @@ describe("ConversationSession（会話ログ）", () => {
         source: "tablet",
         via: "text",
         text: "前回の発言",
-        reply: { say: "前回の返事", emotion: "neutral", thinkingMs: 900 },
+        reply: { say: "前回の返事", emotion: "neutral", gesture: "none", thinkingMs: 900 },
       },
     ];
     session.restoreHistory(restored);
@@ -1025,6 +1034,7 @@ describe("ConversationSession（調べ中）", () => {
       turnId: "t1",
       searchMs: 900,
       ok: true,
+      citations: [{ title: "T", url: "https://a.example" }],
     });
     expect(dialogue.finals).toEqual([
       {
@@ -1048,6 +1058,7 @@ describe("ConversationSession（調べ中）", () => {
         preSay: "ちょっと調べてみるね。",
         searchMs: 900,
         ok: true,
+        citations: [{ title: "T", url: "https://a.example" }],
       },
       reply: { say: "高さは333メートルです。", thinkingMs: 800 },
     });

@@ -20,7 +20,7 @@ export type NoticeInput = {
 
 export function noticeFor({ connected, welcomed, status, device }: NoticeInput): NoticeKind | null {
   if (!connected || !welcomed || !status) return "offline";
-  if (!status.health.llm || !status.health.tts) return "offline";
+  if (!status.health.llm || status.health.tts === "down") return "offline";
   // STTは機体のマイクの声にだけ使う。consoleが入力元なら、STTが落ちていても話しかけられる。
   if (status.inputSource === ROBOT_SOURCE) return status.health.stt ? null : "offline";
   if (status.inputSource !== device) return "inactive";

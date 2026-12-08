@@ -80,7 +80,9 @@ describe("buildMessages", () => {
     source: "tablet",
     via: "text",
     text: `q${id}`,
-    ...(reply ? { reply: { say: `a${id}`, emotion: "happy", thinkingMs: 10 } } : {}),
+    ...(reply
+      ? { reply: { say: `a${id}`, emotion: "happy", gesture: "none", thinkingMs: 10 } }
+      : {}),
   });
 
   test("システム、直近の往復、今回の発言の順", () => {
@@ -113,6 +115,7 @@ describe("buildMessages", () => {
         preSay: "ちょっと調べてみるね。",
         searchMs: 900,
         ok: true,
+        citations: [],
       },
     };
     const messages = buildMessages("SYS", [turn("1"), searched], "now", 4);

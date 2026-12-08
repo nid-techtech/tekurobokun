@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   type ConsoleSettings,
+  PROTOCOL_VERSION,
   parseServerMessage,
   type ServerMessage,
 } from "@tekurobokun/protocol";
@@ -13,7 +14,7 @@ import { HealthMonitor } from "./health.ts";
 import { InputSourceRegistry } from "./input_sources.ts";
 import { StubWebSearcher } from "./search/stub.ts";
 import { SearchUsage } from "./search/usage.ts";
-import { CLOSE_REVOKED, Server, WS_PATH } from "./server.ts";
+import { CLOSE_PROTOCOL_MISMATCH, CLOSE_REVOKED, Server, WS_PATH } from "./server.ts";
 import { ConversationSession } from "./session.ts";
 import { StubSpeechRecognizer } from "./stt/stub.ts";
 import { encodeWav } from "./tts/engine.ts";
@@ -131,12 +132,14 @@ describe("Server", () => {
   test("helloにwelcomeとstatusを返し、発言→考え中→返事→待機中を全員に配信する", async () => {
     const tablet = await connect({
       type: "hello",
+      protocol: PROTOCOL_VERSION,
       role: "console",
       device: "tablet",
       token: tokens.tablet,
     });
     const phone = await connect({
       type: "hello",
+      protocol: PROTOCOL_VERSION,
       role: "console",
       device: "phone",
       token: tokens.phone,
@@ -171,6 +174,7 @@ describe("Server", () => {
     // 新しく接続した端末は、履歴をwelcomeで受け取る
     const late = await connect({
       type: "hello",
+      protocol: PROTOCOL_VERSION,
       role: "console",
       device: "tablet",
       token: tokens.tablet,
@@ -184,6 +188,7 @@ describe("Server", () => {
   test("形式の崩れた返事はneutralで届く", async () => {
     const tablet = await connect({
       type: "hello",
+      protocol: PROTOCOL_VERSION,
       role: "console",
       device: "tablet",
       token: tokens.tablet,
@@ -206,12 +211,18 @@ describe("Server", () => {
   test("機体の接続でhealth.robotが変わり、statusが配信される", async () => {
     const tablet = await connect({
       type: "hello",
+      protocol: PROTOCOL_VERSION,
       role: "console",
       device: "tablet",
       token: tokens.tablet,
     });
     await tablet.waitFor((m) => m.type === "status");
-    const robot = await connect({ type: "hello", role: "robot", token: tokens.robot });
+    const robot = await connect({
+      type: "hello",
+      protocol: PROTOCOL_VERSION,
+      role: "robot",
+      token: tokens.robot,
+    });
     const up = await tablet.waitFor((m) => m.type === "status" && m.health.robot);
     robot.ws.close();
     await tablet.waitFor(
@@ -226,11 +237,17 @@ describe("Server", () => {
   test("機体がいると話し中になり、音声が機体にだけ届き、最後のplayback_doneで待機中", async () => {
     const tablet = await connect({
       type: "hello",
+      protocol: PROTOCOL_VERSION,
       role: "console",
       device: "tablet",
       token: tokens.tablet,
     });
-    const robot = await connect({ type: "hello", role: "robot", token: tokens.robot });
+    const robot = await connect({
+      type: "hello",
+      protocol: PROTOCOL_VERSION,
+      role: "robot",
+      token: tokens.robot,
+    });
     await tablet.waitFor((m) => m.type === "status" && m.health.robot);
 
     tablet.ws.send(JSON.stringify({ type: "utterance", text: "話して" }));
@@ -256,11 +273,17 @@ describe("Server", () => {
   test("話し中に機体が切断したら、待機中に戻る", async () => {
     const tablet = await connect({
       type: "hello",
+      protocol: PROTOCOL_VERSION,
       role: "console",
       device: "tablet",
       token: tokens.tablet,
     });
-    const robot = await connect({ type: "hello", role: "robot", token: tokens.robot });
+    const robot = await connect({
+      type: "hello",
+      protocol: PROTOCOL_VERSION,
+      role: "robot",
+      token: tokens.robot,
+    });
     await tablet.waitFor((m) => m.type === "status" && m.health.robot);
 
     tablet.ws.send(JSON.stringify({ type: "utterance", text: "話して" }));
@@ -281,11 +304,17 @@ describe("Server", () => {
   test("入力元がrobotなら、機体のlisteningで聞き取り中、voiceをSTTで文字にして(mic)の発言にする", async () => {
     const tablet = await connect({
       type: "hello",
+      protocol: PROTOCOL_VERSION,
       role: "console",
       device: "tablet",
       token: tokens.tablet,
     });
-    const robot = await connect({ type: "hello", role: "robot", token: tokens.robot });
+    const robot = await connect({
+      type: "hello",
+      protocol: PROTOCOL_VERSION,
+      role: "robot",
+      token: tokens.robot,
+    });
     await tablet.waitFor((m) => m.type === "status" && m.health.robot);
     // consoleがいる入力元のままでは、機体の声を受け付けない
     robot.ws.send(JSON.stringify({ type: "listening", active: true }));
@@ -315,18 +344,30 @@ describe("Server", () => {
   });
 
   test("トークンのない・知らない・役割や名前の違うトークンにはauth_requiredを返し、会話を受け付けない", async () => {
-    const none = await connect({ type: "hello", role: "console", device: "tablet", token: null });
+    const none = await connect({
+      type: "hello",
+      protocol: PROTOCOL_VERSION,
+      role: "console",
+      device: "tablet",
+      token: null,
+    });
     expect(await none.waitFor((m) => m.type === "auth_required")).toEqual({
       type: "auth_required",
       reason: "missing",
     });
-    const unknown = await connect({ type: "hello", role: "robot", token: "nope" });
+    const unknown = await connect({
+      type: "hello",
+      protocol: PROTOCOL_VERSION,
+      role: "robot",
+      token: "nope",
+    });
     expect(await unknown.waitFor((m) => m.type === "auth_required")).toMatchObject({
       reason: "invalid",
     });
     // 機体のトークンでconsoleを名乗る・phoneのトークンでtabletを名乗る
     const wrongRole = await connect({
       type: "hello",
+      protocol: PROTOCOL_VERSION,
       role: "console",
       device: "tablet",
       token: tokens.robot,
@@ -336,6 +377,7 @@ describe("Server", () => {
     });
     const wrongName = await connect({
       type: "hello",
+      protocol: PROTOCOL_VERSION,
       role: "console",
       device: "tablet",
       token: tokens.phone,
@@ -362,7 +404,13 @@ describe("Server", () => {
     expect(paired.slice(before)).toEqual(["phone"]);
 
     c.ws.send(
-      JSON.stringify({ type: "hello", role: "console", device: "phone", token: result.token }),
+      JSON.stringify({
+        type: "hello",
+        protocol: PROTOCOL_VERSION,
+        role: "console",
+        device: "phone",
+        token: result.token,
+      }),
     );
     await c.waitFor((m) => m.type === "welcome");
 
@@ -396,9 +444,35 @@ describe("Server", () => {
     for (const x of [attacker, other]) x.ws.close();
   });
 
+  test("helloの版が食い違えば、protocol_mismatchを送って切断し、会話を受け付けない", async () => {
+    const { token, id } = await register("console", "tablet");
+    for (const protocol of [PROTOCOL_VERSION + 1, undefined]) {
+      const c = await connect({
+        type: "hello",
+        protocol,
+        role: "console",
+        device: "tablet",
+        token,
+      });
+      expect(await c.waitFor((m) => m.type === "protocol_mismatch")).toEqual({
+        type: "protocol_mismatch",
+        expected: PROTOCOL_VERSION,
+      });
+      expect(await c.closed).toBe(CLOSE_PROTOCOL_MISMATCH);
+      expect(c.received.some((m) => m.type === "welcome")).toBe(false);
+      expect(server.isConnected(id)).toBe(false);
+    }
+  });
+
   test("無効化した端末の接続を切り、再接続ではauth_required（revoked）", async () => {
     const { token, id } = await register("console", "tablet");
-    const c = await connect({ type: "hello", role: "console", device: "tablet", token });
+    const c = await connect({
+      type: "hello",
+      protocol: PROTOCOL_VERSION,
+      role: "console",
+      device: "tablet",
+      token,
+    });
     await c.waitFor((m) => m.type === "welcome");
     expect(server.isConnected(id)).toBe(true);
 
@@ -407,7 +481,13 @@ describe("Server", () => {
     expect(await c.closed).toBe(CLOSE_REVOKED);
     expect(server.isConnected(id)).toBe(false);
 
-    const again = await connect({ type: "hello", role: "console", device: "tablet", token });
+    const again = await connect({
+      type: "hello",
+      protocol: PROTOCOL_VERSION,
+      role: "console",
+      device: "tablet",
+      token,
+    });
     expect(await again.waitFor((m) => m.type === "auth_required")).toMatchObject({
       reason: "revoked",
     });

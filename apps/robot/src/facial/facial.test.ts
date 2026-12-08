@@ -286,7 +286,15 @@ describe("displayStateFor", () => {
       session,
       inputSource: "tablet",
       micPaused: false,
-      health: { backend: true, llm: true, tts: true, stt: true, robot: true, ...health },
+      gestureEnabled: true,
+      health: {
+        stt: true,
+        llm: true,
+        search: true,
+        tts: "running",
+        robot: true,
+        ...health,
+      },
     }) as StatusMessage;
 
   test("statusから表示状態を決める", () => {
@@ -294,6 +302,8 @@ describe("displayStateFor", () => {
     expect(displayStateFor(true, status("thinking"))).toBe("LOADING");
     expect(displayStateFor(true, status("speaking"))).toBe("SPEAKING");
     expect(displayStateFor(true, status("listening"))).toBe("LISTENING");
+    // 判定中は待機のまま（S02a）
+    expect(displayStateFor(true, status("judging"))).toBe("IDLE");
   });
 
   test("調べ中は、前置きの再生中はSPEAKING、それ以外はLOADING（S02i）", () => {
@@ -312,6 +322,10 @@ describe("displayStateFor", () => {
     expect(displayStateFor(false, status("idle"))).toBe("SLEEP");
     expect(displayStateFor(true, null)).toBe("SLEEP");
     expect(displayStateFor(true, status("idle", { llm: false }))).toBe("SLEEP");
-    expect(displayStateFor(true, status("idle", { tts: false }))).toBe("SLEEP");
+    expect(displayStateFor(true, status("idle", { tts: "down" }))).toBe("SLEEP");
+    // 検索が落ちていても、声が休止・起動中でも、SLEEPにしない
+    expect(displayStateFor(true, status("idle", { search: false }))).toBe("IDLE");
+    expect(displayStateFor(true, status("idle", { tts: "sleeping" }))).toBe("IDLE");
+    expect(displayStateFor(true, status("idle", { tts: "starting" }))).toBe("IDLE");
   });
 });

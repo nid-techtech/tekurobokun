@@ -10,12 +10,11 @@ import {
   type Emotion,
   type HistoryClearedReason,
   isEmotion,
-  isLlmAlias,
-  type LlmAlias,
   type Turn,
   type Via,
 } from "@tekurobokun/protocol";
 import { parseFirstReply } from "./dialogue/engine.ts";
+import { isLlmAlias, type LlmAlias } from "./llm_alias.ts";
 import { toJstIso } from "./time.ts";
 
 export type LogEntry = {
@@ -163,12 +162,18 @@ export function entryToTurn(entry: LogEntry, id: string): Turn {
       preSay,
       searchMs: entry.search.ms,
       ok: entry.search.ok,
+      // v8のログはURLだけを持つ（ページ名がない）ため、ページ名は空にする。
+      citations: entry.search.urls
+        .filter((url) => /^https?:\/\//i.test(url))
+        .map((url) => ({ title: "", url })),
     };
   }
   if (entry.say !== null) {
     turn.reply = {
       say: entry.say,
       emotion: entry.emotion ?? "neutral",
+      // v8のLLMは身振りを選ばない。
+      gesture: "none",
       thinkingMs: entry.thinkingMs ?? 0,
     };
   }

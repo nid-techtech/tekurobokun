@@ -7,7 +7,6 @@ import {
   type AdminEventMessage,
   type AdminStatus,
   type InputSource,
-  type LlmAlias,
   type PairingCode,
   parseAdminEvent,
   parsePairingCode,
@@ -125,10 +124,6 @@ export class AdminClient {
 
   async reset(): Promise<void> {
     await this.call("POST", ADMIN_PATHS.reset);
-  }
-
-  async setLlmModel(alias: LlmAlias): Promise<void> {
-    await this.call("PUT", ADMIN_PATHS.llmModel, { alias });
   }
 
   // ===== /admin/events =====

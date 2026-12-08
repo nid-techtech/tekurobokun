@@ -7,7 +7,11 @@
 // PUT /admin/llm-model で sub を伝える。sttは止めない。正に戻すのは手動（backToMain）。
 // backendが再起動して別名が食い違ったら（設定の起動時の別名はmain）、いまの別名を伝え直す。
 
-import type { LlmAlias, SessionState } from "@tekurobokun/protocol";
+import type { SessionState } from "@tekurobokun/protocol";
+
+/** llama-serverのモデルの別名。v9でprotocolから外した（ランチャーはPhase 17でなくす） */
+export type LlmAlias = "main" | "sub";
+
 import type { FailReason, ServiceState } from "./supervisor.ts";
 
 /** 画面のできごとの一覧に出すもの。 */

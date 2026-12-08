@@ -69,10 +69,10 @@ describe("LevelSegmenter", () => {
 });
 
 const health = (h: Partial<Health> = {}): Health => ({
-  backend: true,
-  llm: true,
-  tts: true,
   stt: true,
+  llm: true,
+  search: true,
+  tts: "running",
   robot: true,
   ...h,
 });
@@ -81,6 +81,7 @@ const status = (over: Partial<StatusMessage> = {}): StatusMessage => ({
   session: "idle",
   inputSource: "robot",
   micPaused: false,
+  gestureEnabled: true,
   health: health(),
   ...over,
 });
@@ -111,7 +112,7 @@ describe("shouldListen", () => {
       { status: status({ micPaused: true }) },
       { status: status({ health: health({ stt: false }) }) },
       { status: status({ health: health({ llm: false }) }) },
-      { status: status({ health: health({ tts: false }) }) },
+      { status: status({ health: health({ tts: "down" }) }) },
       { status: status({ session: "thinking" }) },
       { status: status({ session: "searching" }) },
       { status: status({ session: "speaking" }) },

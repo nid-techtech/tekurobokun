@@ -208,7 +208,13 @@ async function runScript(
       let thinkingMs = first.thinkingMs;
       if (first.search !== null) {
         // バックエンドと同じく、調べた往復は前置きと検索語も履歴に載せる（buildMessagesが1回目として渡す）。
-        turn.search = { query: first.search, preSay: first.say, searchMs: null, ok: null };
+        turn.search = {
+          query: first.search,
+          preSay: first.say,
+          searchMs: null,
+          ok: null,
+          citations: [],
+        };
         let results: SearchResult[] | null = null;
         if (searcher) {
           try {
@@ -224,7 +230,7 @@ async function runScript(
         emotion = second.emotion;
         thinkingMs += second.thinkingMs;
       }
-      turn.reply = { say, emotion, thinkingMs };
+      turn.reply = { say, emotion, gesture: "none", thinkingMs };
       row = {
         input,
         antiLoop,

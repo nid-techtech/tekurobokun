@@ -1,6 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import type { LlmAlias } from "@tekurobokun/protocol";
-import { HealthWatcher, type WatchLog } from "./health_watcher.ts";
+import { HealthWatcher, type LlmAlias, type WatchLog } from "./health_watcher.ts";
 
 function setup(
   options: { probe?: boolean[]; switchFails?: boolean; setModelFails?: boolean } = {},

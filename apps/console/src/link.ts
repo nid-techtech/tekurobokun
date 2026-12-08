@@ -3,7 +3,12 @@
 // 登録（S01i）：pairedを受けたらトークンを保存して、同じ接続でhelloを送り直す。
 // 無効・無効化済みのトークンでauth_requiredを受けたら、保存したトークンを消す。
 
-import { type ConsoleMessage, parseServerMessage, type ServerMessage } from "@tekurobokun/protocol";
+import {
+  type ConsoleMessage,
+  PROTOCOL_VERSION,
+  parseServerMessage,
+  type ServerMessage,
+} from "@tekurobokun/protocol";
 import type { TokenStore } from "./token_store.ts";
 
 export const WS_PATH = "/ws";
@@ -79,6 +84,12 @@ export class Link {
   }
 
   private hello(): void {
-    this.send({ type: "hello", role: "console", device: this.device, token: this.tokens.get() });
+    this.send({
+      type: "hello",
+      protocol: PROTOCOL_VERSION,
+      role: "console",
+      device: this.device,
+      token: this.tokens.get(),
+    });
   }
 }

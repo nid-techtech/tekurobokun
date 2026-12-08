@@ -12,11 +12,13 @@ const STATUS: AdminStatus = {
   session: "idle",
   inputSource: "robot",
   micPaused: false,
-  health: { backend: true, llm: true, tts: true, stt: true, robot: false },
-  llmModel: "main",
-  searchCount: { month: "2026-11", count: 12 },
+  gestureEnabled: true,
+  health: { stt: true, llm: true, search: true, tts: "running", robot: false },
+  usage: { month: "2026-11", searchCount: 12, inputTokens: 0, outputTokens: 0 },
+  logCount: 0,
   devices: [],
   publicUrl: "https://tekurobo.example.com",
+  robotConnected: false,
 };
 
 class FakeSocket implements SocketLike {
@@ -70,14 +72,12 @@ describe("AdminClient：HTTP", () => {
     await client.setInputSource("phone");
     await client.setMic(true);
     await client.reset();
-    await client.setLlmModel("sub");
     await client.revoke("dev 1");
     expect(calls).toEqual([
-      ["PUT", "/admin/input-source", '{"source":"phone"}'],
-      ["PUT", "/admin/mic", '{"paused":true}'],
-      ["POST", "/admin/reset", undefined],
-      ["PUT", "/admin/llm-model", '{"alias":"sub"}'],
-      ["DELETE", "/admin/devices/dev%201", undefined],
+      ["PUT", "/admin/api/input-source", '{"source":"phone"}'],
+      ["PUT", "/admin/api/mic", '{"paused":true}'],
+      ["POST", "/admin/api/reset", undefined],
+      ["DELETE", "/admin/api/devices/dev%201", undefined],
     ]);
   });
 

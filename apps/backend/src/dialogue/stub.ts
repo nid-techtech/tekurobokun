@@ -5,7 +5,8 @@
 // スタブの禁止語（filterWords）は、設定の禁止語に足して使う。
 // 返事はJSONの文字列にしてからparseFirstReply・parseReplyを通し、本番と同じ検証を通す。
 
-import type { Emotion, LlmAlias, Turn } from "@tekurobokun/protocol";
+import type { Emotion, Turn } from "@tekurobokun/protocol";
+import type { LlmAlias } from "../llm_alias.ts";
 import type { SearchResult } from "../search/engine.ts";
 import { sleep } from "../time.ts";
 import {

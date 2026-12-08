@@ -1,6 +1,6 @@
 # tekurobokun 実装計画（バックエンドをCloudflareに移す版）
 
-対象：`roadmap/specs/tekurobokun_SPEC_v9.md`（プランアセット v9、System 3.0.0。v8からの変更は`development/261208172543_change_cloudflare.md`。v8までの設計は`archived/261121065021_imple_no_drive.md`、v5までは`archived/261114070529_imple_exhibition.md`）。v8（OSC版2.0.0）の実装の上に積む。
+対象：`roadmap/specs/tekurobokun_SPEC_v10.md`（プランアセット v10、System 3.0.0。v8からの変更は`development/261208172543_change_cloudflare.md`、v9からの変更（機体のCPUの型番の訂正だけ）は`development/261208185216_change_cpu_model.md`。v8までの設計は`archived/261121065021_imple_no_drive.md`、v5までは`archived/261114070529_imple_exhibition.md`）。v8（OSC版2.0.0）の実装の上に積む。
 
 ## 1. 方針
 
@@ -11,7 +11,7 @@
 - **実機**：機体（Core m7、カメラ・マイク・スピーカー、Arduinoと履帯）とタブレット・スマホ。Phase 17までは、開発機の`wrangler dev`をLANで待ち受け、`publicUrl`をLANのアドレスにして登録する。Phase 18で本番（`https://tekuroboapi.nid-techtech.com`）につなぐ。バックエンドPCとランチャーは使わない（自宅のバックエンドPCでの作業はなくなる）
 - **費用のかかる操作**：比較スクリプトは実際のAPIを呼ぶため、呼ぶ回数と費用の見積もりを示し、ユーザーの承認を受けてから流す。`wrangler deploy`・Secrets・Access・DNSの操作はユーザーが行う
 - 変わりうる情報（Wrangler・Durable Objects・Containers・Workers AIのAPI、Claude APIのツールの版とSDK）は、着手時に、インストール済みの版と公式ドキュメントで確かめてから使う。SPEC v9の4節の「着手時に確かめる」の項目は、その項目を実装するタスクで確かめ、結果を実施メモに残す
-- 正本：振る舞いはスペックシート、構成と会話1回の流れは`tekurobokun_system_const_v9.html`、値は`packages/theme/tokens.css`（`specs/`の写し）、画面構成は画面ごとのモック（`tekurobokun_mock_S01_v9.html`・`_S02_v9`・`_S03_v9`）、文言は`packages/i18n`の原文の辞書（移した時点で正本）
+- 正本：振る舞いはスペックシート、構成と会話1回の流れは`tekurobokun_system_const_v10.html`、値は`packages/theme/tokens.css`（`specs/`の写し）、画面構成は画面ごとのモック（`tekurobokun_mock_S01_v10.html`・`_S02_v10`・`_S03_v10`）、文言は`packages/i18n`の原文の辞書（移した時点で正本）
 - モックの文言は、その画面を実装する項目で辞書へ移す（未使用キーの検査があるため、先にまとめて移さない）
 
 Phaseの一覧

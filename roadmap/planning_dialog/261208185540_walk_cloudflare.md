@@ -1,6 +1,6 @@
 # tekurobokun walk（バックエンドをCloudflareに移す版）
 
-各Phaseの実装の直後に行う検証。Phase nの検証がすべて通過するまで、Phase n+1に着手しない（v8でPhase 9を、v9でPhase 11を廃止したため、Phase 8の次はPhase 10、Phase 10の次はPhase 12）。各Phaseの検証は、checkコマンド → モックとの照合 → スタブ → 実際のサービス → 実機、の順に並べる。v9（Phase 13以降）の実機は、Phase 17までは開発機の`wrangler dev`にLANでつなぎ、Phase 18で本番につなぐ（`development/261208172543_change_cloudflare.md`）。Phase 10までの完了済みの項目にある「（バックエンドPCで）」は、当時の記録として残す。
+各Phaseの実装の直後に行う検証。Phase nの検証がすべて通過するまで、Phase n+1に着手しない（v8でPhase 9を、v9でPhase 11を廃止したため、Phase 8の次はPhase 10、Phase 10の次はPhase 12）。各Phaseの検証は、checkコマンド → モックとの照合 → スタブ → 実際のサービス → 実機、の順に並べる。v9（Phase 13以降）の実機は、Phase 17までは開発機の`wrangler dev`にLANでつなぎ、Phase 18で本番につなぐ（`development/261208172543_change_cloudflare.md`）。v10（`development/261208185216_change_cpu_model.md`）は機体のCPUの型番の訂正だけで、項目の構成は変えていない。Phase 10までの完了済みの項目にある「（バックエンドPCで）」は、当時の記録として残す。
 
 ## Phase 1: 土台
 - [x] W1-1 【エージェント】checkコマンドが通る（トークン・`docs/brand/`と`specs/`の一致を含む）

@@ -10,3 +10,4 @@
 - 261208173727 プランアセット v9 → System 3.0.0：バックエンドをCloudflareに移す（claude.aiの改訂版を取り込み。公開ホスト名をtekuroboapiにし、返事の形式の書き間違いを直した。Phase 10の残りとPhase 11を廃止し、OSC版2.0.0のあとにPhase 13〜19を置く） ← development/261208172543_change_cloudflare.md
 - 261208181659 訂正：261116150319の「リリース準備 0.1.0」は、バージョンの振り直しで1.0.0（メイカーズ版）になった。0.1.0はヘボコン版（tekurobokun-lite）に付ける（SPEC v9の7節）← CHANGELOG.md
 - 261208181659 リリース準備 2.0.0（OSC版。プランアセット v8の構成。v9は取り込み済みで、2.0.0のあとに着手する）← CHANGELOG.md
+- 261208185618 プランアセット v10：機体のCPUの型番を直す（Core m7-7Y25 → Core m7-6Y75。ルートの改訂版のうちCPUの訂正だけを取り込み、公開ホスト名と返事の形式はv9のまま） ← development/261208185216_change_cpu_model.md

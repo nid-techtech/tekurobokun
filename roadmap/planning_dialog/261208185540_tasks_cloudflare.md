@@ -1,6 +1,6 @@
 # tekurobokun tasks（バックエンドをCloudflareに移す版）
 
-目標は、OSC版2.0.0（Phase 12。v8の構成）を出し、System 3.0.0（Phase 19。v9の構成）まで。Phase 1〜5はv5（展示版）で完了済み。設計は`261208173022_imple_cloudflare.md`（v8までの設計は`archived/261121065021_imple_no_drive.md`、v5までは`archived/261114070529_imple_exhibition.md`）。v9への変更は`development/261208172543_change_cloudflare.md`。実機の検証は、依存する実装がそろう最初のPhaseに置く。v8で走行をスコープ外にしてPhase 9を廃止し、v9でPhase 16として戻した。v9でランチャー・名前付きトンネル・バックエンドPCをなくしたため、Phase 10の残りとPhase 11を廃止した（会場と同じ条件での通しはPhase 18）。Phase 10までの完了済みの項目にある「（バックエンドPCで）」は、当時の記録として残す。
+目標は、OSC版2.0.0（Phase 12。v8の構成）を出し、System 3.0.0（Phase 19。v9の構成）まで。Phase 1〜5はv5（展示版）で完了済み。設計は`261208173022_imple_cloudflare.md`（v8までの設計は`archived/261121065021_imple_no_drive.md`、v5までは`archived/261114070529_imple_exhibition.md`）。v9への変更は`development/261208172543_change_cloudflare.md`、v10（機体のCPUの型番の訂正だけ。項目の構成は変えていない）は`development/261208185216_change_cpu_model.md`。実機の検証は、依存する実装がそろう最初のPhaseに置く。v8で走行をスコープ外にしてPhase 9を廃止し、v9でPhase 16として戻した。v9でランチャー・名前付きトンネル・バックエンドPCをなくしたため、Phase 10の残りとPhase 11を廃止した（会場と同じ条件での通しはPhase 18）。Phase 10までの完了済みの項目にある「（バックエンドPCで）」は、当時の記録として残す。
 
 ## Phase 1: 土台
 Phaseの推奨: Opus・high以上
@@ -623,5 +623,5 @@ Phaseの推奨: Sonnet・high以上
   - 依存: W18-3
 - [ ] T19-2 【エージェント】READMEとGitHubのAbout欄の文案を書き直す（v9の構成、外部に送るもの、会話の記録と保存期間、コード署名がないこと、互換表（System・protocol・serial・Hardware rev・周辺環境の版。0.1.0・1.0.0・2.0.0・3.0.0の行））。`CONTRIBUTING.md`の古い記述を直す
   - 依存: T19-1
-- [ ] T19-3 【エージェント】3.0.0のリリース準備をする（`CHANGELOG.md`、バージョン、`timeline.md`に「リリース準備 3.0.0（プランアセット v9）」、機体アプリの`tauri build`と`wrangler deploy --dry-run`の確認）。コミットメッセージとコマンドの提示で停止する
+- [ ] T19-3 【エージェント】3.0.0のリリース準備をする（`CHANGELOG.md`、バージョン、`timeline.md`に「リリース準備 3.0.0（プランアセット v10）」、機体アプリの`tauri build`と`wrangler deploy --dry-run`の確認）。コミットメッセージとコマンドの提示で停止する
   - 依存: T19-2

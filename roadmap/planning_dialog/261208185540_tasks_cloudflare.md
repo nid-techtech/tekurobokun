@@ -509,7 +509,7 @@ Phaseの推奨: Sonnet・high以上
 
 ## Phase 13: Workersへの土台（スタブで全体が動く）
 Phaseの推奨: Opus・high以上
-引き継ぎ: T13-1・T13-2は完了。次はT13-3（Workerは`src/worker/`に置き、`src/core/`のモジュールに`core/runtime.ts`の保存のSQLiteの実装を渡す。T13-2のメモ）。未解決：ルートの`tekurobokun_SPEC.md`・`tekurobokun_system_const.html`（v9の下書き。b92c6b8・ecb2a37で入った）でBiomeが失敗し、`bun run check`はその1件だけ通らない（T13-2の前から）。Bunのbackend・ランチャー・CLIは、v8の振る舞いのまま型だけv9に合わせてある（T13-1のメモ）。`health.tts`は文字列なので、真偽で判定しない（`=== "down"`）
+引き継ぎ: T13-1・T13-2は完了（`bun run check`通過。ルートに残っていたプランアセットの入力のファイルを消した。`development/261208193056_fix_phase13.md`）。次はT13-3（Workerは`src/worker/`に置き、`src/core/`のモジュールに`core/runtime.ts`の保存のSQLiteの実装を渡す。T13-2のメモ）。Bunのbackend・ランチャー・CLIは、v8の振る舞いのまま型だけv9に合わせてある（T13-1のメモ）。`health.tts`は文字列なので、真偽で判定しない（`=== "down"`）
 - [x] T13-1 【エージェント】`packages/protocol`をv9の形にする（imple 4節）：整数の`PROTOCOL_VERSION`（`1`）を置き、`hello`で送る。食い違えば`protocol_mismatch`を返して切断する。返事に`gesture`、ログの行に聞き流しの印と出典を足す。`Health`を`stt`・`llm`・`tts`・`search`と機体の接続にし、ttsの状態（稼働中・起動中・休止）を足す。管理用APIの型をv9の一覧にする（正副のLLMとランチャーのハートビートの型は消す）。検証関数と単体テストも直す
   - 依存: T12-3
   - メモ: 2.0.0のタグを打ってから着手する

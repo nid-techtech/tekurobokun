@@ -2,16 +2,18 @@
 // v8のHealthMonitorは定期的に問い合わせるが、Durable Objectでは定期的なタイマーがあると休止できない。
 // ここでは問い合わせをせず、会話の途中の失敗（mark*Down）で落とし、retryMsののちに戻す
 // （v8の問い合わせの間隔で戻るのと同じ考え方。スタブは落とした状態を再現する切り替えを持たない）。
+// 声は、起こしている間（starting）を持つ（管理用APIの「ttsを起こす」。setTts）。
 // Phase 14のServiceHealth（呼んだ結果で決め、次の呼び出しの成功で戻す）で置き換える。
 
-import type { Health } from "@tekurobokun/protocol";
+import type { Health, TtsState } from "@tekurobokun/protocol";
 import type { Timers } from "../core/runtime.ts";
 import type { HealthSource } from "../core/session.ts";
 
-type Service = "stt" | "llm" | "tts";
+type Service = "stt" | "llm";
 
 export class HubHealth implements HealthSource {
-  private readonly down: Record<Service, boolean> = { stt: false, llm: false, tts: false };
+  private readonly down: Record<Service, boolean> = { stt: false, llm: false };
+  private tts: TtsState = "running";
   private robot = false;
   private readonly listeners = new Set<(health: Health) => void>();
 
@@ -22,7 +24,7 @@ export class HubHealth implements HealthSource {
       stt: !this.down.stt,
       llm: !this.down.llm,
       search: true,
-      tts: this.down.tts ? "down" : "running",
+      tts: this.tts,
       robot: this.robot,
     };
   }
@@ -39,16 +41,27 @@ export class HubHealth implements HealthSource {
     this.notify();
   }
 
+  /** 声の状態を変える（起こし始めた・起きた）。 */
+  setTts(state: TtsState): void {
+    if (this.tts === state) return;
+    this.tts = state;
+    this.notify();
+  }
+
   markLlmDown(): void {
     this.markDown("llm");
   }
 
-  markTtsDown(): void {
-    this.markDown("tts");
-  }
-
   markSttDown(): void {
     this.markDown("stt");
+  }
+
+  markTtsDown(): void {
+    if (this.tts === "down") return;
+    this.setTts("down");
+    this.options.timers.set(() => {
+      if (this.tts === "down") this.setTts("running");
+    }, this.options.retryMs);
   }
 
   private markDown(service: Service): void {

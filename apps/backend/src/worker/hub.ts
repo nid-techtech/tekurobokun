@@ -9,12 +9,19 @@
 // - 保存：端末・使用量・会話ログはSQLiteの表。入力元・マイクの一時停止・履歴・登録コードと失敗の記録は
 //   state表に書き、休止から戻ったときに読み直す（休止は会話の途中には起きない。タイマーがある間は休止しない）
 // - 会話ログの古い行：pruneLogs（RobotHubのalarmから1日1回）で、retention.daysより古い行を消す
+// - 管理用API：状態・登録コード・端末の無効化・入力元・マイク・身振りの停止・履歴の区切り・声を起こす・
+//   会話ログの書き出し（admin_api.tsがHTTPを受けて呼ぶ）。`/admin/events`に状態とできごとを流す
 // - 外部サービス：Phase 13は音声認識・LLM（検索を含む）・声のスタブだけ
 
 import {
+  type AdminEvent,
+  type AdminEventKind,
+  type AdminStatus,
   type BroadcastMessage,
   type DeviceRole,
+  type Health,
   type HelloMessage,
+  type LogsRange,
   type PairMessage,
   parseClientMessage,
   protocolMismatch,
@@ -36,7 +43,7 @@ import {
   type Timers,
 } from "../core/runtime.ts";
 import { ConversationSession, type SessionSnapshot } from "../core/session.ts";
-import { toJstIso } from "../core/time.ts";
+import { jstMonth, sleep, toJstIso } from "../core/time.ts";
 import type { DialogueEngine } from "../dialogue/engine.ts";
 import { DEFAULT_STUB_DATA, StubDialogueEngine } from "../dialogue/stub.ts";
 import type { WebSearcher } from "../search/engine.ts";
@@ -89,13 +96,17 @@ export type HubServices = {
   tts: TtsEngine;
   stt: SpeechRecognizer;
   searcher: WebSearcher;
+  /** 声を起こし、応答するまで待つ（管理用APIの「ttsを起こす」）。起こせなければ例外 */
+  wakeTts: () => Promise<void>;
 };
 
 export type HubOptions = {
   config: HubConfig;
   sql: SqlExec;
-  /** 受け付けたWebSocket（Durable Objectの`ctx.getWebSockets()`） */
+  /** 機体・consoleのWebSocket（Durable Objectの`ctx.getWebSockets("device")`） */
   sockets: () => HubSocket[];
+  /** 管理用の`/admin/events`のWebSocket（`ctx.getWebSockets("admin")`）。なければ流さない */
+  adminSockets?: () => HubSocket[];
   clock?: Clock;
   timers?: Timers;
   random?: Random;
@@ -113,8 +124,13 @@ export function originOf(req: Request): string {
 const STATE_SOURCES = "sources";
 const STATE_SESSION = "session";
 const STATE_PAIRING = "pairing";
+const STATE_GESTURE = "gesture";
 
 type SourcesState = { active: string; micPaused: boolean };
+type GestureState = { enabled: boolean };
+
+/** スタブの声を起こすのにかかる時間 */
+const STUB_WAKE_MS = 1500;
 
 function attachmentOf(ws: HubSocket): Attachment | null {
   const a = ws.deserializeAttachment() as Attachment | null;
@@ -128,7 +144,27 @@ function stubServices(usage: SearchUsage): HubServices {
     tts: new StubTtsEngine(),
     stt: new StubSpeechRecognizer(),
     searcher: new StubWebSearcher({ usage }),
+    wakeTts: () => sleep(STUB_WAKE_MS),
   };
+}
+
+/** サービスの状態の変化を、/admin/eventsのできごとにする。 */
+function healthEvents(before: Health, after: Health): [AdminEventKind, string][] {
+  const out: [AdminEventKind, string][] = [];
+  for (const name of ["stt", "llm", "search"] as const) {
+    if (before[name] !== after[name]) out.push([after[name] ? "service_up" : "service_down", name]);
+  }
+  if (before.tts !== after.tts) {
+    if (after.tts === "starting") out.push(["tts_starting", ""]);
+    else if (after.tts === "down") out.push(["service_down", "tts"]);
+    else if (after.tts === "running") {
+      out.push(before.tts === "down" ? ["service_up", "tts"] : ["tts_running", ""]);
+    }
+  }
+  if (before.robot !== after.robot) {
+    out.push([after.robot ? "robot_connected" : "robot_disconnected", ""]);
+  }
+  return out;
 }
 
 export class Hub {
@@ -139,9 +175,15 @@ export class Hub {
   readonly conversationLog: ConversationLog;
   readonly logStore: SqlLogStore;
   readonly usage: SearchUsage;
+  private readonly usageStore: SqlUsageStore;
   private readonly state: SqlStateStore;
-  private readonly clock: Clock;
+  readonly clock: Clock;
   private readonly log: (line: string) => void;
+  private readonly services: HubServices;
+  /** 身振りを止めていないか（管理用API） */
+  private gestureEnabled = true;
+  /** 直前のサービスの状態（できごとを出すため） */
+  private lastHealth: Health;
 
   constructor(private readonly options: HubOptions) {
     const { config, sql } = options;
@@ -173,15 +215,17 @@ export class Hub {
       this.sources.setMicPaused(sources.micPaused);
     }
 
+    const gesture = this.state.get(STATE_GESTURE) as GestureState | undefined;
+    if (gesture) this.gestureEnabled = gesture.enabled;
+
     this.health = new HubHealth({ retryMs: config.healthRetryMs, timers });
     this.health.setRobot(this.robotSockets().length > 0);
+    this.lastHealth = this.health.snapshot();
 
-    this.usage = new SearchUsage({
-      store: new SqlUsageStore(sql),
-      clock: this.clock,
-      log: this.log,
-    });
+    this.usageStore = new SqlUsageStore(sql);
+    this.usage = new SearchUsage({ store: this.usageStore, clock: this.clock, log: this.log });
     const services = (options.services ?? stubServices)(this.usage);
+    this.services = services;
 
     // 禁止語。スタブのLLMのときは、差し替えを確かめるためのスタブの禁止語を足す（v8の--stubと同じ）。
     // filter.local.jsonを合わせるのは、config/の生成のスクリプト（imple 6節）を作るとき。
@@ -207,6 +251,8 @@ export class Hub {
         this.broadcast(message);
         // 状態が変わる・履歴を区切るたびに、休止から戻すための履歴を書く。
         if (message.type === "status" || message.type === "history_cleared") this.saveSession();
+        // 会話の状態が変わったら（会話ログの件数・使用量も変わる）、管理用の購読者にも流す。
+        if (message.type === "status") this.publishAdminStatus();
       },
       sendToRobot: (message) => this.sendToRobot(message),
       displayTurns: config.historyDisplayTurns,
@@ -218,6 +264,10 @@ export class Hub {
       random,
       newId: options.newId,
       record: (entry) => this.conversationLog.append(entry),
+      onHistoryCleared: (reason) => this.event("reset", reason),
+      // v9のできごとにllm_timeoutはないため、サービスの停止として知らせる（T13-1と同じ）。
+      onLlmTimeout: () => this.event("service_down", "llm timeout"),
+      gestureEnabled: () => this.gestureEnabled,
       log: this.log,
     });
     const snapshot = this.state.get(STATE_SESSION) as SessionSnapshot | undefined;
@@ -225,19 +275,111 @@ export class Hub {
     // 初めて作られたときは、当日の会話ログの末尾を表示用の履歴として戻す（v8の起動と同じ）。
     else this.session.restoreHistory(this.conversationLog.loadRecent(config.historyDisplayTurns));
 
-    // 応答の有無・機体の接続、入力元・マイクが変わったら、全員にstatusを送る。
-    this.health.onChange(() => {
+    // 応答の有無・機体の接続、入力元・マイクが変わったら、全員にstatusを送り、できごとを出す。
+    this.health.onChange((health) => {
+      for (const [kind, detail] of healthEvents(this.lastHealth, health)) this.event(kind, detail);
+      this.lastHealth = health;
       this.session.inputConditionsChanged();
       this.session.broadcastStatus();
     });
-    this.sources.onChange(() => {
+    this.sources.onChange((change) => {
       this.state.put(STATE_SOURCES, {
         active: this.sources.active(),
         micPaused: this.sources.micPaused(),
       } satisfies SourcesState);
+      if (change.kind === "source") this.event("input_source", change.source);
+      else this.event("mic", change.paused ? "paused" : "resumed");
       this.session.inputConditionsChanged();
       this.session.broadcastStatus();
     });
+  }
+
+  // ===== 管理用API（Accessの確認はWorkerの入口で済んでいる） =====
+
+  /** 管理用のいまの状態（GET /admin/api/status、/admin/eventsのstatus）。 */
+  adminStatus(): AdminStatus {
+    const { session, inputSource, micPaused, gestureEnabled, health } = this.session.status();
+    const month = jstMonth(this.clock.now());
+    return {
+      session,
+      inputSource,
+      micPaused,
+      gestureEnabled,
+      health,
+      usage: { month, ...this.usageStore.get(month) },
+      logCount: this.logStore.count(),
+      devices: this.auth.devices((id) => this.isConnected(id)),
+      publicUrl: this.options.config.publicUrl,
+      robotConnected: health.robot,
+    };
+  }
+
+  /** `/admin/events`の接続を受け付けた。いまの状態を送る。 */
+  acceptAdmin(ws: HubSocket): void {
+    this.trySend(
+      ws,
+      JSON.stringify({ type: "status", ...this.adminStatus() } satisfies AdminEvent),
+    );
+  }
+
+  /** できごとを`/admin/events`に流す。 */
+  event(kind: AdminEventKind, detail = ""): void {
+    this.log(`event ${kind} ${detail}`.trim());
+    this.publishAdmin({ type: "event", at: toJstIso(this.clock.now()), kind, detail });
+  }
+
+  /** 状態を`/admin/events`に流す（購読者がいるときだけ組み立てる）。 */
+  publishAdminStatus(): void {
+    if ((this.options.adminSockets?.() ?? []).length === 0) return;
+    this.publishAdmin({ type: "status", ...this.adminStatus() });
+  }
+
+  /** 登録コードを発行する（POST /admin/api/pairing-codes）。前のコードは失効する。 */
+  issuePairingCode(): IssuedCode {
+    const issued = this.auth.issueCode();
+    this.savePairing();
+    this.log(`pairing code issued (expires ${toJstIso(issued.expiresAt)})`);
+    return issued;
+  }
+
+  /** 端末を無効にし、その接続を切る（DELETE /admin/api/devices/{id}）。なければ・無効ならfalse。 */
+  revokeDevice(id: string): boolean {
+    if (!this.auth.revoke(id)) return false;
+    this.disconnectDevice(id);
+    this.event("unpaired", id);
+    this.publishAdminStatus();
+    return true;
+  }
+
+  /** 身振りを止める（false）・戻す（true）（PUT /admin/api/gesture）。 */
+  setGestureEnabled(enabled: boolean): void {
+    if (enabled === this.gestureEnabled) return;
+    this.gestureEnabled = enabled;
+    this.state.put(STATE_GESTURE, { enabled } satisfies GestureState);
+    this.event("gesture", enabled ? "enabled" : "disabled");
+    this.session.broadcastStatus();
+  }
+
+  /**
+   * 声を起こす（POST /admin/api/tts/wake）。起きている・起こしている途中なら何もしない。
+   * 起こし始めたら`starting`、応答したら`running`、起こせなければ`down`（retryMsののちに戻る）。
+   */
+  async wakeTts(): Promise<void> {
+    const state = this.health.snapshot().tts;
+    if (state === "running" || state === "starting") return;
+    this.health.setTts("starting");
+    try {
+      await this.services.wakeTts();
+      this.health.setTts("running");
+    } catch (e) {
+      this.log(`tts wake failed: ${e instanceof Error ? e.message : String(e)}`);
+      this.health.markTtsDown();
+    }
+  }
+
+  /** 会話ログをJSONの1行ずつ（`at`の昇順）で返す（GET /admin/api/logs.jsonl）。 */
+  exportLogs(range: LogsRange): string[] {
+    return [...this.logStore.export(range.from, range.to)];
   }
 
   /** 受け付けたWebSocketに、未登録の情報を添付する。 */
@@ -287,11 +429,18 @@ export class Hub {
     const a = attachmentOf(ws);
     if (!a?.role) return;
     this.log(`${a.role} disconnected ${a.device}`.trim());
+    // 閉じたことを添付に残す（閉じたばかりの接続がgetWebSocketsに残っていても、つながっていないとする）。
+    try {
+      ws.serializeAttachment({ ...a, role: null, deviceId: null } satisfies Attachment);
+    } catch {
+      // 閉じた接続には添付を書けないことがある（そのときはgetWebSocketsからも外れている）
+    }
     if (a.role === "robot" && this.robotSockets(ws).length === 0) {
       // 話し中なら先に待機中へ戻し、health.robotの変化で配信するstatusに反映させる。
       this.session.robotDisconnected();
       this.health.setRobot(false);
     }
+    this.publishAdminStatus();
   }
 
   /** その端末がいまつながっているか。 */
@@ -304,13 +453,6 @@ export class Hub {
     for (const [ws, a] of this.authed()) {
       if (a.deviceId === deviceId) ws.close(CLOSE_REVOKED, "revoked");
     }
-  }
-
-  /** 登録コードを発行する（管理用API）。前のコードは失効する。 */
-  issuePairingCode(): IssuedCode {
-    const issued = this.auth.issueCode();
-    this.savePairing();
-    return issued;
   }
 
   /** retention.daysより古い会話ログの行を消し、消した数を返す（alarmから1日1回）。 */
@@ -368,6 +510,7 @@ export class Hub {
     this.send(ws, this.session.status());
     // 機体の接続でhealth.robotが変わると、onChangeで全員にstatusが届く。
     if (message.role === "robot") this.health.setRobot(true);
+    this.publishAdminStatus();
   }
 
   /** 登録コードをトークンと交換する。成功したら、端末はそのトークンでhelloを送り直す。 */
@@ -385,6 +528,14 @@ export class Hub {
       return;
     }
     this.send(ws, { type: "paired", token: result.token });
+    const d = result.device;
+    this.event("paired", `${d.role} ${d.name} ${d.id}`);
+    this.publishAdminStatus();
+  }
+
+  private publishAdmin(event: AdminEvent): void {
+    const text = JSON.stringify(event);
+    for (const ws of this.options.adminSockets?.() ?? []) this.trySend(ws, text);
   }
 
   /** 登録済みと確かめた接続と、その添付。 */

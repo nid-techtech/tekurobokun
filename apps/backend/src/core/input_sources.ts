@@ -1,6 +1,6 @@
 // InputSourceRegistry：入力元の一覧、有効な入力元1つ、マイクの一時停止（imple 3節）。
 // 入力元は`robot`（機体のマイク）と、設定のconsoleの名前（`tablet`・`phone`）。一覧の先頭は常に`robot`。
-// 切り替えは、管理用API（ランチャー・管理CLI）と、ターミナルのOperatorConsoleから行う。
+// 切り替えは、管理用API（管理ページ・管理CLI）から行う。
 
 import { ROBOT_SOURCE } from "@tekurobokun/protocol";
 

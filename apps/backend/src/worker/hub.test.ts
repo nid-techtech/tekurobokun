@@ -1,5 +1,13 @@
 import { describe, expect, test } from "bun:test";
-import { PROTOCOL_VERSION, type ServerMessage } from "@tekurobokun/protocol";
+import {
+  ADMIN_PATHS,
+  type AdminEvent,
+  type AdminStatus,
+  PROTOCOL_VERSION,
+  parseAdminStatus,
+  parsePairingCode,
+  type ServerMessage,
+} from "@tekurobokun/protocol";
 import { bunSql } from "../bun_sql.ts";
 import type { LogEntry } from "../core/conversation_log.ts";
 import type { Clock, Random, Timers } from "../core/runtime.ts";
@@ -9,6 +17,7 @@ import { DEFAULT_STUB_SEARCH_DATA, StubWebSearcher } from "../search/stub.ts";
 import { StubSpeechRecognizer } from "../stt/stub.ts";
 import { encodeWav } from "../tts/engine.ts";
 import { StubTtsEngine } from "../tts/stub.ts";
+import { handleAdminApi } from "./admin_api.ts";
 import { CLOSE_PROTOCOL_MISMATCH, CLOSE_REVOKED, Hub, type HubSocket } from "./hub.ts";
 import { SqlLogStore } from "./sql_store.ts";
 import type { HubConfig } from "./vars.ts";
@@ -101,12 +110,16 @@ function setup() {
   const clock = new ManualClock();
   const sql = bunSql();
   const sockets: FakeSocket[] = [];
+  const admins: FakeSocket[] = [];
+  /** 声を起こす（テストで差し替える） */
+  const ttsWake = { run: async () => {} };
   let ids = 0;
   const make = () =>
     new Hub({
       config,
       sql,
       sockets: () => sockets.filter((s) => s.closed === null),
+      adminSockets: () => admins.filter((s) => s.closed === null),
       clock,
       timers: clock,
       random: countingRandom,
@@ -116,9 +129,10 @@ function setup() {
         tts: new StubTtsEngine({ delayMs: 0 }),
         stt: new StubSpeechRecognizer({ delayMs: 0 }),
         searcher: new StubWebSearcher({ usage, data: { ...DEFAULT_STUB_SEARCH_DATA, delayMs: 0 } }),
+        wakeTts: () => ttsWake.run(),
       }),
     });
-  const env = { clock, sql, sockets, hub: make() };
+  const env = { clock, sql, sockets, admins, ttsWake, hub: make() };
   /** 新しい接続（接続元はorigin） */
   const connect = (origin = "203.0.113.1") => {
     const ws = new FakeSocket();
@@ -140,7 +154,23 @@ function setup() {
     await send(ws, { type: "hello", protocol: PROTOCOL_VERSION, role, device, token });
     return { ws, token };
   };
-  return Object.assign(env, { connect, send, wake, pairAndHello });
+  /** 管理用の/admin/eventsの接続 */
+  const connectAdmin = () => {
+    const ws = new FakeSocket();
+    admins.push(ws);
+    env.hub.acceptAdmin(ws);
+    return ws;
+  };
+  /** 管理用APIを呼ぶ */
+  const api = (method: string, path: string, body?: unknown) =>
+    handleAdminApi(
+      env.hub,
+      new Request(`http://localhost:8787${path}`, {
+        method,
+        body: body === undefined ? undefined : JSON.stringify(body),
+      }),
+    );
+  return Object.assign(env, { connect, send, wake, pairAndHello, connectAdmin, api });
 }
 
 /** スタブのSTTが文を返す長さ（1.5秒）の無音のWAV */
@@ -360,5 +390,182 @@ describe("Hub：会話ログの古い行の削除", () => {
     expect(h.hub.pruneLogs()).toBe(2);
     expect(h.hub.logStore.count()).toBe(2);
     expect(h.hub.pruneLogs()).toBe(0);
+  });
+});
+
+/** 管理用の接続に流れたもの */
+const adminEvents = (ws: FakeSocket) => ws.sent as unknown as AdminEvent[];
+const kinds = (ws: FakeSocket) =>
+  adminEvents(ws).flatMap((e) => (e.type === "event" ? [`${e.kind}:${e.detail}`] : []));
+const lastAdminStatus = (ws: FakeSocket) =>
+  [...adminEvents(ws)].reverse().find((e) => e.type === "status") as AdminStatus | undefined;
+
+describe("Hub：管理用API", () => {
+  test("状態：会話・入力元・サービス・今月の使用量・会話ログの件数・端末と接続・公開URL", async () => {
+    const h = setup();
+    await h.pairAndHello("console", "phone");
+    const res = await h.api("GET", ADMIN_PATHS.status);
+    expect(res.status).toBe(200);
+    const status = parseAdminStatus(await res.json());
+    expect(status).not.toBeNull();
+    expect(status?.usage).toEqual({
+      month: "2026-12",
+      searchCount: 0,
+      inputTokens: 0,
+      outputTokens: 0,
+    });
+    expect(status?.devices.map((d) => [d.role, d.name, d.connected])).toEqual([
+      ["console", "phone", true],
+    ]);
+    expect(status?.publicUrl).toBe("http://localhost:8787");
+    expect(status?.gestureEnabled).toBe(true);
+  });
+
+  test("登録コードの発行：コード・期限・QRの文字列（201）。交換すると/admin/eventsにpaired", async () => {
+    const h = setup();
+    const admin = h.connectAdmin();
+    expect(adminEvents(admin)[0]?.type).toBe("status");
+    const res = await h.api("POST", ADMIN_PATHS.pairingCodes);
+    expect(res.status).toBe(201);
+    const code = parsePairingCode(await res.json());
+    expect(code?.qr).toBe(`http://localhost:8787/pair#${code?.code}`);
+    const ws = h.connect();
+    await h.send(ws, { type: "pair", role: "robot", code: code?.code });
+    expect(kinds(admin).some((k) => k.startsWith("paired:robot robot "))).toBe(true);
+  });
+
+  test("端末の無効化：204で接続を切り、unpairedを出す。2回目・知らないidは404", async () => {
+    const h = setup();
+    const admin = h.connectAdmin();
+    const { ws } = await h.pairAndHello("robot");
+    const id = h.hub.auth.devices()[0]?.id ?? "";
+    expect((await h.api("DELETE", `${ADMIN_PATHS.devices}/${id}`)).status).toBe(204);
+    expect(ws.closed?.code).toBe(CLOSE_REVOKED);
+    h.hub.closed(ws);
+    expect(kinds(admin)).toContain(`unpaired:${id}`);
+    expect(kinds(admin)).toContain("robot_disconnected:");
+    expect(lastAdminStatus(admin)?.devices).toEqual([]);
+    expect((await h.api("DELETE", `${ADMIN_PATHS.devices}/${id}`)).status).toBe(404);
+    expect((await h.api("DELETE", `${ADMIN_PATHS.devices}/nope`)).status).toBe(404);
+  });
+
+  test("入力元・マイク：切り替えて配信し、できごとを出す。一覧にない入力元・崩れた本文は400", async () => {
+    const h = setup();
+    const admin = h.connectAdmin();
+    const { ws } = await h.pairAndHello("console", "tablet");
+    expect((await h.api("PUT", ADMIN_PATHS.inputSource, { source: "tablet" })).status).toBe(204);
+    expect((await h.api("PUT", ADMIN_PATHS.mic, { paused: true })).status).toBe(204);
+    expect(ws.last("status")?.inputSource).toBe("tablet");
+    expect(ws.last("status")?.micPaused).toBe(true);
+    expect(kinds(admin)).toEqual(expect.arrayContaining(["input_source:tablet", "mic:paused"]));
+    expect((await h.api("PUT", ADMIN_PATHS.inputSource, { source: "tv" })).status).toBe(400);
+    expect((await h.api("PUT", ADMIN_PATHS.mic, { paused: "yes" })).status).toBe(400);
+  });
+
+  test("身振りの停止：statusのgestureEnabledを変えて配信し、休止をまたいで保つ", async () => {
+    const h = setup();
+    const admin = h.connectAdmin();
+    const { ws } = await h.pairAndHello("robot");
+    expect((await h.api("PUT", ADMIN_PATHS.gesture, { enabled: false })).status).toBe(204);
+    expect(ws.last("status")?.gestureEnabled).toBe(false);
+    expect(kinds(admin)).toContain("gesture:disabled");
+    expect((await h.api("PUT", ADMIN_PATHS.gesture, {})).status).toBe(400);
+    h.wake();
+    expect(h.hub.session.status().gestureEnabled).toBe(false);
+  });
+
+  test("履歴の区切り：204で区切りの行を配信し、会話ログとできごと（reset:manual）に残す", async () => {
+    const h = setup();
+    const admin = h.connectAdmin();
+    const { ws } = await h.pairAndHello("console", "tablet");
+    expect((await h.api("POST", ADMIN_PATHS.reset)).status).toBe(204);
+    expect(ws.last("history_cleared")?.reason).toBe("manual");
+    expect(kinds(admin)).toContain("reset:manual");
+    expect(h.hub.logStore.count()).toBe(1);
+  });
+
+  test("声を起こす：202。起きていれば何もしない。落ちていれば起動中→稼働中、起こしている途中の2回目は何もしない", async () => {
+    const h = setup();
+    const admin = h.connectAdmin();
+    let calls = 0;
+    let finish = () => {};
+    h.ttsWake.run = () => {
+      calls++;
+      return new Promise<void>((r) => {
+        finish = r;
+      });
+    };
+    expect((await h.api("POST", ADMIN_PATHS.ttsWake)).status).toBe(202);
+    expect(calls).toBe(0);
+
+    h.hub.health.markTtsDown();
+    expect(kinds(admin)).toContain("service_down:tts");
+    await h.api("POST", ADMIN_PATHS.ttsWake);
+    await h.api("POST", ADMIN_PATHS.ttsWake);
+    expect(calls).toBe(1);
+    expect(lastAdminStatus(admin)?.health.tts).toBe("starting");
+    finish();
+    await flush();
+    expect(lastAdminStatus(admin)?.health.tts).toBe("running");
+    expect(kinds(admin)).toEqual(expect.arrayContaining(["tts_starting:", "tts_running:"]));
+  });
+
+  test("声を起こせなければdownにし、healthRetryMsののちに戻す", async () => {
+    const h = setup();
+    h.hub.health.markTtsDown();
+    h.clock.advance(5000);
+    h.hub.health.setTts("sleeping");
+    h.ttsWake.run = async () => {
+      throw new Error("no container");
+    };
+    await h.api("POST", ADMIN_PATHS.ttsWake);
+    await flush();
+    expect(h.hub.health.snapshot().tts).toBe("down");
+    h.clock.advance(5000);
+    expect(h.hub.health.snapshot().tts).toBe("running");
+  });
+
+  test("会話ログの書き出し：JSON Lines（atの昇順）、日付で絞れる。崩れた日付は400", async () => {
+    const h = setup();
+    const store = new SqlLogStore(h.sql);
+    store.append({ kind: "history_cleared", at: "2026-12-07T10:00:00.000+09:00", reason: "idle" });
+    store.append({
+      kind: "history_cleared",
+      at: "2026-12-08T09:00:00.000+09:00",
+      reason: "manual",
+    });
+    const all = await h.api("GET", ADMIN_PATHS.logs);
+    expect(all.headers.get("content-type")).toStartWith("application/jsonl");
+    expect(all.headers.get("content-disposition")).toContain("attachment");
+    const lines = (await all.text()).trimEnd().split("\n");
+    expect(lines.map((l) => (JSON.parse(l) as { at: string }).at.slice(0, 10))).toEqual([
+      "2026-12-07",
+      "2026-12-08",
+    ]);
+    const one = await h.api("GET", `${ADMIN_PATHS.logs}?from=2026-12-08&to=2026-12-08`);
+    expect((await one.text()).trimEnd().split("\n")).toHaveLength(1);
+    expect((await h.api("GET", `${ADMIN_PATHS.logs}?from=2026-13-01`)).status).toBe(400);
+    expect((await h.api("GET", `${ADMIN_PATHS.logs}?from=2026-12-09&to=2026-12-08`)).status).toBe(
+      400,
+    );
+  });
+
+  test("違うメソッドは405、知らないパスは404", async () => {
+    const h = setup();
+    expect((await h.api("POST", ADMIN_PATHS.status)).status).toBe(405);
+    expect((await h.api("GET", ADMIN_PATHS.reset)).status).toBe(405);
+    expect((await h.api("GET", "/admin/api/nope")).status).toBe(404);
+  });
+
+  test("機体の接続・切断を、できごとと状態で流す", async () => {
+    const h = setup();
+    const admin = h.connectAdmin();
+    const { ws } = await h.pairAndHello("robot");
+    expect(kinds(admin)).toContain("robot_connected:");
+    expect(lastAdminStatus(admin)?.robotConnected).toBe(true);
+    ws.closed = { code: 1000 };
+    h.hub.closed(ws);
+    expect(kinds(admin)).toContain("robot_disconnected:");
+    expect(lastAdminStatus(admin)?.robotConnected).toBe(false);
   });
 });

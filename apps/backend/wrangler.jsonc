@@ -10,12 +10,12 @@
     "bindings": [{ "name": "ROBOT_HUB", "class_name": "RobotHub" }]
   },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["RobotHub"] }],
-  // consoleのビルド成果物（bun run console:build）。/wsだけ先にWorkerを通す
+  // consoleのビルド成果物（bun run console:build）。WebSocketと管理用APIだけ先にWorkerを通す
   "assets": {
     "directory": "../console/dist",
     "binding": "ASSETS",
     "not_found_handling": "none",
-    "run_worker_first": ["/ws"]
+    "run_worker_first": ["/ws", "/admin/api/*", "/admin/events"]
   },
   "vars": {
     // QRに入れる公開URL（末尾の / なし）。開発機は http://{LANのIP}:8787
@@ -40,6 +40,10 @@
     // 失敗で落としたサービスの状態を戻すまでの時間（Phase 14のServiceHealthで置き換える）
     "healthRetryMs": 5000,
     // 入力ページに送る表示用の履歴の件数
-    "historyDisplayTurns": 50
+    "historyDisplayTurns": 50,
+    // 管理用API（/admin/api/*・/admin/events）のAccessの確認。teamDomainは https://{チーム名}.cloudflareaccess.com、
+    // audはAccessのアプリのAUDタグ（Phase 18で入れる）。空のまま有効にすると、管理用APIはすべて断る。
+    // wrangler devでは、bun run backend:devが --var で enabled を false にする
+    "access": { "enabled": true, "teamDomain": "", "aud": "" }
   }
 }

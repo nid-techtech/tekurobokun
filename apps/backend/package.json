@@ -7,11 +7,12 @@
   "scripts": {
     "start": "bun src/index.ts",
     "stub": "bun src/index.ts --stub",
-    "dev": "wrangler dev",
+    "dev": "wrangler dev --var 'access:{\"enabled\":false}'",
     "typecheck": "wrangler types && tsc -p . && tsc -p tsconfig.core.json && tsc -p tsconfig.worker.json"
   },
   "dependencies": {
-    "@tekurobokun/protocol": "workspace:*"
+    "@tekurobokun/protocol": "workspace:*",
+    "jose": "^6.3.0"
   },
   "devDependencies": {
     "wrangler": "^4.171.1"

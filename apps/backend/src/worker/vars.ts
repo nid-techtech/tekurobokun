@@ -5,6 +5,7 @@
 
 import type { ConsoleSettings } from "@tekurobokun/protocol";
 import type { PairingConfig } from "../core/device_auth.ts";
+import type { AccessConfig } from "./access.ts";
 
 export type HubConfig = {
   /** QRに入れる公開URL（末尾の / なし） */
@@ -30,9 +31,21 @@ export class VarsError extends Error {}
 type Obj = Record<string, unknown>;
 const isObj = (v: unknown): v is Obj => typeof v === "object" && v !== null && !Array.isArray(v);
 
+/**
+ * オブジェクトの項目。`wrangler dev --var`で上書きした値は文字列で届くため、JSONの文字列も受け付ける
+ * （例：`--var 'access:{"enabled":false}'`）。
+ */
 function obj(v: unknown, path: string): Obj {
-  if (!isObj(v)) throw new VarsError(`vars.${path} must be an object`);
-  return v;
+  let value = v;
+  if (typeof value === "string") {
+    try {
+      value = JSON.parse(value) as unknown;
+    } catch {
+      // 下で失敗にする
+    }
+  }
+  if (!isObj(value)) throw new VarsError(`vars.${path} must be an object`);
+  return value;
 }
 function num(o: Obj, key: string, path: string, min = 0): number {
   const v = o[key];
@@ -99,5 +112,21 @@ export function parseVars(env: unknown): HubConfig {
     speakingGraceMs: num(root, "speakingGraceMs", "(root)"),
     healthRetryMs: num(root, "healthRetryMs", "(root)", 1),
     historyDisplayTurns: num(root, "historyDisplayTurns", "(root)"),
+  };
+}
+
+/**
+ * Accessの確認の設定（`vars.access`）。`enabled`が`false`のときだけ確認を外す（`wrangler dev`用）。
+ * 有効なときにチームのドメインかAUDタグが空なら、checkAccessがすべての要求を断る。
+ */
+export function parseAccessVars(env: unknown): AccessConfig {
+  const access = obj(obj(env, "(root)").access, "access");
+  if (typeof access.enabled !== "boolean")
+    throw new VarsError("vars.access.enabled must be a boolean");
+  if (!access.enabled) return { enabled: false, teamDomain: "", aud: "" };
+  return {
+    enabled: true,
+    teamDomain: str(access, "teamDomain", "access").replace(/\/+$/, ""),
+    aud: str(access, "aud", "access"),
   };
 }

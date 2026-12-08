@@ -108,6 +108,8 @@ export type SessionOptions = {
   onHistoryCleared?: (reason: HistoryClearedReason) => void;
   /** LLMが時間内に返事をしなかった（管理用APIの/admin/eventsにllm_timeoutを出す） */
   onLlmTimeout?: () => void;
+  /** 身振りを止めていないか（管理用APIの身振りの停止。statusのgestureEnabled）。なければtrue */
+  gestureEnabled?: () => boolean;
   /** 受け付けなかった発言・LLMの失敗などをターミナルに出す */
   log?: (line: string) => void;
 };
@@ -213,8 +215,8 @@ export class ConversationSession {
       session: this.state,
       inputSource: this.options.sources.active(),
       micPaused: this.options.sources.micPaused(),
-      // v8には身振りがないため、止めていない（true）とする。身振りの停止はT13-4で足す。
-      gestureEnabled: true,
+      // 身振りの停止（管理用API）。渡されなければ止めていない（true）。
+      gestureEnabled: this.options.gestureEnabled?.() ?? true,
       health: this.options.health.snapshot(),
     };
   }

@@ -1,4 +1,7 @@
-// 開発用の管理CLI（imple 4節）。バックエンドの管理用API（127.0.0.1）を呼ぶ。
+// 開発用の管理CLI（imple 4節）。Workerの管理用API（`/admin/api/*`）を呼ぶ。
+// 接続先は環境変数TEKUROBO_ADMIN_URL（既定 http://127.0.0.1:8787。`bun run backend:dev`の`wrangler dev`）。
+// 本番（Accessで守る）に向けるときは、Accessのサービストークンを環境変数
+// TEKUROBO_ACCESS_CLIENT_ID・TEKUROBO_ACCESS_CLIENT_SECRETで渡す（CF-Access-Client-Id・-Secretのヘッダーにする）。
 //   bun run admin status                  状態を出す
 //   bun run admin pair [--out FILE]       登録コードを発行し、文字で出してQRをSVGに書き出す（既定 data/pairing_qr.svg）
 //   bun run admin exchange [--role robot|console] [--device NAME] [CODE]
@@ -8,10 +11,15 @@
 //   bun run admin revoke ID               端末の登録を解除する
 //   bun run admin source NAME             入力元を切り替える（robot か、設定のconsoleの名前）
 //   bun run admin mic pause|resume        機体のマイクを一時停止・再開する
+//   bun run admin gesture on|off          身振りを戻す・止める
 //   bun run admin reset                   LLMに渡す会話の履歴を消す（区切りの行を出す）
+//   bun run admin wake                    声（tts）を起こす
+//   bun run admin logs [--from YYYY-MM-DD] [--to YYYY-MM-DD] [--out FILE]
+//                                         会話ログをJSON Linesで書き出す（既定 data/logs_export.jsonl）
 
 import { mkdir } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import {
   ADMIN_PATHS,
   type AdminStatus,
@@ -23,7 +31,6 @@ import {
   parseServerMessage,
   wsUrlFor,
 } from "@tekurobokun/protocol";
-import { loadBackendConfig, REPO_ROOT } from "../apps/backend/src/config.ts";
 import { qrSvg } from "./lib/qr_svg.ts";
 
 const USAGE = [
@@ -35,55 +42,78 @@ const USAGE = [
   "  revoke ID",
   "  source NAME",
   "  mic pause|resume",
+  "  gesture on|off",
   "  reset",
+  "  wake",
+  "  logs [--from YYYY-MM-DD] [--to YYYY-MM-DD] [--out FILE]",
+  "env: TEKUROBO_ADMIN_URL (default http://127.0.0.1:8787),",
+  "     TEKUROBO_ACCESS_CLIENT_ID / TEKUROBO_ACCESS_CLIENT_SECRET (Access service token)",
 ].join("\n");
 
 class CliError extends Error {}
 
-const config = await loadBackendConfig();
-const adminBase = `http://127.0.0.1:${config.admin.port}`;
+const REPO_ROOT = fileURLToPath(new URL("../", import.meta.url));
+const baseUrl = (process.env.TEKUROBO_ADMIN_URL ?? "http://127.0.0.1:8787").replace(/\/+$/, "");
 
-async function call(path: string, init?: RequestInit): Promise<Response> {
+/** Accessのサービストークン（あれば） */
+function accessHeaders(): Record<string, string> {
+  const id = process.env.TEKUROBO_ACCESS_CLIENT_ID;
+  const secret = process.env.TEKUROBO_ACCESS_CLIENT_SECRET;
+  if (!id && !secret) return {};
+  if (!id || !secret) {
+    throw new CliError("set both TEKUROBO_ACCESS_CLIENT_ID and TEKUROBO_ACCESS_CLIENT_SECRET");
+  }
+  return { "CF-Access-Client-Id": id, "CF-Access-Client-Secret": secret };
+}
+
+async function call(path: string, init: RequestInit = {}): Promise<Response> {
   let res: Response;
   try {
-    res = await fetch(`${adminBase}${path}`, init);
+    res = await fetch(`${baseUrl}${path}`, {
+      ...init,
+      headers: { ...accessHeaders(), ...(init.headers as Record<string, string> | undefined) },
+      // Accessのログインページへのリダイレクトを、成功と取り違えないため
+      redirect: "manual",
+    });
   } catch {
-    throw new CliError(`cannot reach the admin api at ${adminBase}. Is the backend running?`);
+    throw new CliError(`cannot reach the admin api at ${baseUrl}. Is wrangler dev running?`);
   }
-  if (!res.ok && res.status !== 204) {
-    throw new CliError(`${init?.method ?? "GET"} ${path}: ${res.status} ${await res.text()}`);
+  if (res.status >= 300 && res.status < 400) {
+    throw new CliError(
+      `${init.method ?? "GET"} ${path}: redirected (${res.status}). Access needs a service token`,
+    );
+  }
+  if (!res.ok) {
+    throw new CliError(`${init.method ?? "GET"} ${path}: ${res.status} ${await res.text()}`);
   }
   return res;
 }
 
+const putJson = (path: string, body: unknown) =>
+  call(path, {
+    method: "PUT",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
+  });
+
 async function getStatus(): Promise<AdminStatus> {
   const status = parseAdminStatus(await (await call(ADMIN_PATHS.status)).json());
-  if (!status) throw new CliError("unexpected response from /admin/status");
+  if (!status) throw new CliError(`unexpected response from ${ADMIN_PATHS.status}`);
   return status;
 }
 
 async function issueCode(): Promise<PairingCode> {
   const res = await call(ADMIN_PATHS.pairingCodes, { method: "POST" });
   const code = parsePairingCode(await res.json());
-  if (!code) throw new CliError("unexpected response from /admin/pairing-codes");
+  if (!code) throw new CliError(`unexpected response from ${ADMIN_PATHS.pairingCodes}`);
   return code;
 }
 
-/** 公開用ポートのWebSocket。待ち受け先が特定のアドレスならそこへ、そうでなければ127.0.0.1へつなぐ。 */
-function publicWsUrl(): string {
-  const wildcard = ["0.0.0.0", "::", "127.0.0.1", "localhost"].includes(config.host);
-  const host = wildcard
-    ? "127.0.0.1"
-    : config.host.includes(":")
-      ? `[${config.host}]`
-      : config.host;
-  return `ws://${host}:${config.port}/ws`;
-}
-
-/** 公開用ポートにpairを送り、トークンを受け取る。 */
+/** 機体・consoleのWebSocketにpairを送り、トークンを受け取る。 */
 function exchange(role: DeviceRole, device: string | undefined, code: string): Promise<string> {
+  const url = wsUrlFor(baseUrl);
   return new Promise((resolvePromise, reject) => {
-    const ws = new WebSocket(publicWsUrl());
+    const ws = new WebSocket(url);
     const timer = setTimeout(() => {
       ws.close();
       reject(new CliError("no answer from the backend within 10 s"));
@@ -103,7 +133,7 @@ function exchange(role: DeviceRole, device: string | undefined, code: string): P
         finish(() => reject(new CliError(`pairing failed: ${message.reason}`)));
       }
     };
-    ws.onerror = () => finish(() => reject(new CliError(`cannot connect to ${publicWsUrl()}`)));
+    ws.onerror = () => finish(() => reject(new CliError(`cannot connect to ${url}`)));
   });
 }
 
@@ -155,10 +185,9 @@ async function main(argv: string[]): Promise<void> {
       const token = await exchange(role, device, code);
       console.log(`token ${token}`);
       if (role === "robot") {
+        const { publicUrl } = await getStatus();
         console.log("write to apps/robot/src/config/config.local.json:");
-        console.log(
-          JSON.stringify({ backend: { url: wsUrlFor(config.publicUrl), token } }, null, 2),
-        );
+        console.log(JSON.stringify({ backend: { url: wsUrlFor(publicUrl), token } }, null, 2));
       }
       return;
     }
@@ -182,11 +211,7 @@ async function main(argv: string[]): Promise<void> {
     case "source": {
       const source = args[0];
       if (!source) throw new CliError("usage: bun run admin source NAME");
-      await call(ADMIN_PATHS.inputSource, {
-        method: "PUT",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ source }),
-      });
+      await putJson(ADMIN_PATHS.inputSource, { source });
       console.log(`input source ${source}`);
       return;
     }
@@ -195,17 +220,42 @@ async function main(argv: string[]): Promise<void> {
       if (action !== "pause" && action !== "resume") {
         throw new CliError("usage: bun run admin mic pause|resume");
       }
-      await call(ADMIN_PATHS.mic, {
-        method: "PUT",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ paused: action === "pause" }),
-      });
+      await putJson(ADMIN_PATHS.mic, { paused: action === "pause" });
       console.log(`mic ${action === "pause" ? "paused" : "resumed"}`);
+      return;
+    }
+    case "gesture": {
+      const action = args[0];
+      if (action !== "on" && action !== "off") {
+        throw new CliError("usage: bun run admin gesture on|off");
+      }
+      await putJson(ADMIN_PATHS.gesture, { enabled: action === "on" });
+      console.log(`gesture ${action}`);
       return;
     }
     case "reset": {
       await call(ADMIN_PATHS.reset, { method: "POST" });
       console.log("history cleared");
+      return;
+    }
+    case "wake": {
+      await call(ADMIN_PATHS.ttsWake, { method: "POST" });
+      console.log("tts wake requested (see tts in `bun run admin status`)");
+      return;
+    }
+    case "logs": {
+      const params = new URLSearchParams();
+      const from = takeOption(args, "--from");
+      const to = takeOption(args, "--to");
+      if (from) params.set("from", from);
+      if (to) params.set("to", to);
+      const out = resolve(takeOption(args, "--out") ?? `${REPO_ROOT}data/logs_export.jsonl`);
+      const query = params.size > 0 ? `?${params}` : "";
+      const body = await (await call(`${ADMIN_PATHS.logs}${query}`)).text();
+      await mkdir(dirname(out), { recursive: true });
+      await Bun.write(out, body);
+      const lines = body === "" ? 0 : body.trimEnd().split("\n").length;
+      console.log(`${lines} lines -> ${out}`);
       return;
     }
     default:

@@ -1,7 +1,7 @@
 // バックエンドの起動。`--stub`を付けると、LLMとVOICEVOXなしで動く（imple 10節）。
 //   bun apps/backend/src/index.ts [--stub]
 
-import { type AdminStatus, pairingQrText } from "@tekurobokun/protocol";
+import type { AdminStatus } from "@tekurobokun/protocol";
 import { AdminApi } from "./admin_api.ts";
 import {
   CONFIG_DIR,
@@ -22,7 +22,6 @@ import { loadPromptSet } from "./dialogue/prompt_files.ts";
 import { DEFAULT_STUB_DATA, StubDialogueEngine } from "./dialogue/stub.ts";
 import { FileDeviceStore, FileLogStore, FileUsageStore } from "./file_store.ts";
 import { HealthMonitor, httpProbe } from "./health.ts";
-import { OperatorConsole } from "./operator.ts";
 import type { WebSearcher } from "./search/engine.ts";
 import { StubWebSearcher } from "./search/stub.ts";
 import { TavilyWebSearcher } from "./search/tavily.ts";
@@ -205,30 +204,11 @@ const admin = new AdminApi({
   log,
 });
 
-const operator = new OperatorConsole({
-  sources,
-  status: () => session.status(),
-  issuePairingCode: () => {
-    const issued = auth.issueCode();
-    return { ...issued, qr: pairingQrText(config.publicUrl, issued.code) };
-  },
-  stub: availability ? { availability, recheck: () => health.checkNow() } : undefined,
-  write: (line) => console.log(line),
-  quit: () => {
-    log("quit");
-    health.stop();
-    server.stop();
-    admin.stop();
-    process.exit(0);
-  },
-});
-
-// 接続・応答の有無と入力元・マイクが変わったら、全員にstatusを送り、ターミナルに状態を出す。
+// 接続・応答の有無と入力元・マイクが変わったら、全員にstatusを送る。
 health.onChange(() => {
   session.inputConditionsChanged();
   session.broadcastStatus();
   admin.publishStatus();
-  operator.showStatus();
 });
 sources.onChange((change) => {
   if (change.kind === "source") admin.event("input_source", change.source);
@@ -236,7 +216,6 @@ sources.onChange((change) => {
   session.inputConditionsChanged();
   session.broadcastStatus();
   admin.publishStatus();
-  operator.showStatus();
 });
 
 server.start();
@@ -264,9 +243,3 @@ log(`filter: ${filterConfig.words.length} words, ${filterConfig.replies.length} 
 log(`conversation log: ${logDir} (restored ${session.history().length} turns)`);
 log(`admin api: http://127.0.0.1:${admin.port}/admin/status (public url ${config.publicUrl})`);
 log(`devices: ${devicesFile} (${auth.devices().length} registered)`);
-if (operator.attach(process.stdin)) {
-  for (const line of operator.helpLines()) console.log(line);
-} else {
-  log("warning: stdin is not a terminal; input source and mic keys are disabled");
-}
-operator.showStatus();

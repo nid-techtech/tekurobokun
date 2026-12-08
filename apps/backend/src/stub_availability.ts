@@ -1,6 +1,6 @@
 // スタブ（--stub）で、LLM・VOICEVOX・STTの停止と復旧を再現する切り替え（imple 10節のスタブ、W4-2）。
 // 止めている間は、ヘルスチェックの問い合わせが応答なしを返し、スタブのエンジンは失敗する。
-// 切り替えはOperatorConsoleのキー入力から行う。
+// 切り替えていたOperatorConsoleはT13-4でなくしたため、いまは止めない（T13-6でBunの起動とともになくす）。
 
 import type { Probe } from "./health.ts";
 

@@ -3,6 +3,7 @@
 //      POST /synthesis?speaker= にそのJSONを渡すとaudio/wavが返る（VOICEVOX ENGINEのREADME）。
 
 import type { TtsConfig } from "../config.ts";
+import type { Fetch } from "../core/runtime.ts";
 import { type Speech, splitSentences, type TtsEngine, TtsError, wavDurationMs } from "./engine.ts";
 
 const DEFAULT_TIMEOUT_MS = 30000;
@@ -11,7 +12,7 @@ export class VoicevoxTtsEngine implements TtsEngine {
   constructor(
     private readonly config: TtsConfig,
     private readonly timeoutMs = DEFAULT_TIMEOUT_MS,
-    private readonly fetchFn: typeof fetch = fetch,
+    private readonly fetchFn: Fetch = (input, init) => fetch(input, init),
   ) {}
 
   split(say: string): string[] {

@@ -1,5 +1,6 @@
 // ConversationSession：会話の状態、受付可否、直近の履歴、話し中の進行（imple 3節・5節）。
 // 外部のAPIは直接呼ばず、DialogueEngine・TtsEngine・WebSearcher・ContentFilterなどを受け取って使う。
+// 時刻・タイマー・乱数も受け取る（runtime.ts）。
 // 1回の発言ごとに、会話ログの1行をrecordへ渡す（ファイルへの追記はConversationLog）。
 //
 // 機体のマイク：入力元がrobotで、マイクが一時停止でなく、LLM・VOICEVOX・STTが応答しているときだけ聞く。
@@ -37,19 +38,21 @@ import {
   type TurnSearch,
   type Via,
 } from "@tekurobokun/protocol";
-import type { ContentFilter } from "./content_filter.ts";
-import type { LogLine } from "./conversation_log.ts";
-import { shouldAntiLoop } from "./dialogue/anti_loop.ts";
 import {
   type DialogueEngine,
   type FirstReplyResult,
   LlmTimeoutError,
   type ReplyOptions,
-} from "./dialogue/engine.ts";
-import { SearchError, type SearchResult, type WebSearcher } from "./search/engine.ts";
-import type { SpeechRecognizer } from "./stt/engine.ts";
+} from "../dialogue/engine.ts";
+import { SearchError, type SearchResult, type WebSearcher } from "../search/engine.ts";
+import type { SpeechRecognizer } from "../stt/engine.ts";
+import type { Speech, TtsEngine } from "../tts/engine.ts";
+import { shouldAntiLoop } from "./anti_loop.ts";
+import { randomUuid, toBase64 } from "./bytes.ts";
+import type { ContentFilter } from "./content_filter.ts";
+import type { LogLine } from "./conversation_log.ts";
+import type { Clock, Random, Timers } from "./runtime.ts";
 import { toJstIso } from "./time.ts";
-import type { Speech, TtsEngine } from "./tts/engine.ts";
 
 /** セッションが参照するHealthMonitorの部分。 */
 export type HealthSource = {
@@ -63,17 +66,6 @@ export type SourceState = {
   active(): string;
   isActive(source: string): boolean;
   micPaused(): boolean;
-};
-
-/** タイマー（テストで差し替える）。 */
-export type Timers = {
-  set(fn: () => void, ms: number): unknown;
-  clear(handle: unknown): void;
-};
-
-const realTimers: Timers = {
-  set: (fn, ms) => setTimeout(fn, ms),
-  clear: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),
 };
 
 /** 聞き取り中のまま声（voice）が来なければ待機中に戻すまでの時間の既定（機体の1発話の最大15秒より長く） */
@@ -100,8 +92,11 @@ export type SessionOptions = {
   speakingGraceMs: number;
   /** 聞き取り中のまま声が来なければ待機中に戻すまでの時間 */
   listeningTimeoutMs?: number;
-  now?: () => Date;
-  timers?: Timers;
+  clock: Clock;
+  timers: Timers;
+  /** 乱数（発言のidに使う） */
+  random: Random;
+  /** 発言のidを作る（テストで差し替える。なければrandomからUUID） */
   newId?: () => string;
   /** 直近の返事が続けてこの回数以上質問で終わっていたら、質問のループを防ぐ指示を足す（0なら足さない） */
   questionLoopThreshold?: number;
@@ -186,16 +181,18 @@ export class ConversationSession {
   private idleResetTimer: unknown = null;
   /** 履歴を区切るたびに進める（区切る前に始まった発言を、区切ったあとのLLMの履歴に入れないため） */
   private historyGeneration = 0;
-  private readonly now: () => Date;
   private readonly newId: () => string;
   private readonly log: (line: string) => void;
   private readonly timers: Timers;
 
   constructor(private readonly options: SessionOptions) {
-    this.now = options.now ?? (() => new Date());
-    this.newId = options.newId ?? (() => crypto.randomUUID());
+    this.newId = options.newId ?? (() => randomUuid(options.random));
     this.log = options.log ?? (() => {});
-    this.timers = options.timers ?? realTimers;
+    this.timers = options.timers;
+  }
+
+  private now(): number {
+    return this.options.clock.now();
   }
 
   get session(): SessionState {
@@ -623,14 +620,14 @@ export class ConversationSession {
   private async runSearch(
     query: string,
   ): Promise<{ results: SearchResult[] | null; ms: number; ok: boolean }> {
-    const started = performance.now();
+    const started = this.now();
     try {
       const { results, ms } = await this.options.searcher.search(query);
       return { results, ms, ok: true };
     } catch (e) {
       const reason = e instanceof SearchError ? e.reason : "unknown";
       this.log(`search failed (${reason}): ${errorText(e)}`);
-      const ms = e instanceof SearchError ? e.ms : Math.round(performance.now() - started);
+      const ms = e instanceof SearchError ? e.ms : Math.round(this.now() - started);
       return { results: null, ms, ok: false };
     }
   }
@@ -734,9 +731,9 @@ export class ConversationSession {
         last,
         text,
         emotion,
-        wav: Buffer.from(speech.wav).toString("base64"),
+        wav: toBase64(speech.wav),
       });
-      const now = this.now().getTime();
+      const now = this.now();
       pb.estimatedEndMs = Math.max(pb.estimatedEndMs, now) + speech.durationMs;
       if (last) {
         pb.lastIndex = index;

@@ -6,6 +6,7 @@ import {
   CONFIG_DIR,
   hasBody,
   loadBackendConfig,
+  loadFilterConfig,
   loadPersona,
   mergeConfig,
   parseBackendConfig,
@@ -160,5 +161,26 @@ describe("loadPersona", () => {
   test("hasBody", () => {
     expect(hasBody("# a\n\n## b")).toBe(false);
     expect(hasBody("# a\nb")).toBe(true);
+  });
+});
+
+describe("loadFilterConfig", () => {
+  const replies = [{ say: "その話はやめておきましょう。", emotion: "troubled" as const }];
+
+  test("リポジトリのfilter.default.jsonは正しい形", async () => {
+    const config = await loadFilterConfig();
+    expect(config.replies.length).toBeGreaterThan(0);
+  });
+
+  test("filter.local.jsonがあれば項目ごとに上書きする", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "filter-"));
+    try {
+      writeFileSync(join(dir, "filter.default.json"), JSON.stringify({ words: [], replies }));
+      writeFileSync(join(dir, "filter.local.json"), JSON.stringify({ words: ["ばか"] }));
+      const config = await loadFilterConfig(`${dir}/`);
+      expect(config).toEqual({ words: ["ばか"], replies });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

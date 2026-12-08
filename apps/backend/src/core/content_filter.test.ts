@@ -1,14 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import {
-  loadFilterConfig,
-  normalizeForFilter,
-  parseFilterConfig,
-  WordListFilter,
-} from "./content_filter.ts";
-import { DEFAULT_STUB_DATA, StubDialogueEngine } from "./dialogue/stub.ts";
+import { DEFAULT_STUB_DATA, StubDialogueEngine } from "../dialogue/stub.ts";
+import { normalizeForFilter, parseFilterConfig, WordListFilter } from "./content_filter.ts";
 
 const first = { say: "その話はやめておきましょう。", emotion: "troubled" as const };
 const replies = [first, { say: "ほかの話をしませんか。", emotion: "neutral" as const }];
@@ -95,22 +87,5 @@ describe("parseFilterConfig", () => {
     expect(() =>
       parseFilterConfig({ words: [], replies: [{ say: "a", emotion: "angry" }] }),
     ).toThrow("replies[0].emotion");
-  });
-
-  test("リポジトリのfilter.default.jsonは正しい形", async () => {
-    const config = await loadFilterConfig(join(import.meta.dir, "../../../config/"));
-    expect(config.replies.length).toBeGreaterThan(0);
-  });
-
-  test("filter.local.jsonがあれば項目ごとに上書きする", async () => {
-    const dir = await mkdtemp(join(tmpdir(), "filter-"));
-    try {
-      await writeFile(join(dir, "filter.default.json"), JSON.stringify({ words: [], replies }));
-      await writeFile(join(dir, "filter.local.json"), JSON.stringify({ words: ["ばか"] }));
-      const config = await loadFilterConfig(`${dir}/`);
-      expect(config).toEqual({ words: ["ばか"], replies });
-    } finally {
-      await rm(dir, { recursive: true, force: true });
-    }
   });
 });

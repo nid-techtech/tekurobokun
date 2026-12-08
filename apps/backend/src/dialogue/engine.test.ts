@@ -6,13 +6,13 @@ import {
   finalSystemPrompt,
   firstSystemPrompt,
   formatResults,
-  loadPromptSet,
   normalizeQuery,
   type PromptSet,
   parseFirstReply,
   parseReply,
   SNIPPET_MAX_CHARS,
 } from "./engine.ts";
+import { loadPromptSet } from "./prompt_files.ts";
 
 describe("parseReply", () => {
   test("正しいJSONはそのまま", () => {

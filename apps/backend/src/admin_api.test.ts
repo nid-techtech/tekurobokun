@@ -8,13 +8,21 @@ import {
   parsePairingCode,
 } from "@tekurobokun/protocol";
 import { AdminApi, isLocalRequest } from "./admin_api.ts";
-import { DeviceAuth, MemoryDeviceStore } from "./device_auth.ts";
-import { InputSourceRegistry } from "./input_sources.ts";
+import { DeviceAuth } from "./core/device_auth.ts";
+import { InputSourceRegistry } from "./core/input_sources.ts";
+import { MemoryDeviceStore } from "./core/memory.ts";
+import { cryptoRandom, systemClock } from "./core/runtime.ts";
 
 const pairing = { codeTtlMs: 60_000, maxFailures: 5, failureWindowMs: 60_000, lockMs: 300_000 };
 
 function setup() {
-  const auth = new DeviceAuth({ store: new MemoryDeviceStore(), pairing, consoles: ["tablet"] });
+  const auth = new DeviceAuth({
+    store: new MemoryDeviceStore(),
+    pairing,
+    consoles: ["tablet"],
+    clock: systemClock,
+    random: cryptoRandom,
+  });
   const revoked: string[] = [];
   let resets = 0;
   const sources = new InputSourceRegistry(["tablet"], "robot");
@@ -102,7 +110,7 @@ describe("AdminApi", () => {
     const { api, base, auth, revoked } = setup();
     current = api;
     const { code } = auth.issueCode();
-    const paired = await auth.pair({ role: "robot", code, origin: "a" });
+    const paired = auth.pair({ role: "robot", code, origin: "a" });
     if (!paired.ok) throw new Error(paired.reason);
 
     const res = await fetch(`${base}/admin/api/devices/${paired.device.id}`, { method: "DELETE" });
@@ -187,7 +195,7 @@ describe("AdminApi", () => {
     expect(received[0]).toMatchObject({ type: "status", inputSource: "robot" });
 
     const { code } = auth.issueCode();
-    const paired = await auth.pair({ role: "robot", code, origin: "a" });
+    const paired = auth.pair({ role: "robot", code, origin: "a" });
     if (!paired.ok) throw new Error(paired.reason);
     await fetch(`${base}/admin/api/devices/${paired.device.id}`, { method: "DELETE" });
     await waitFor(3);

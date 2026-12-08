@@ -195,7 +195,7 @@ export function buildMessages(
   return messages;
 }
 
-/** システムプロンプトの部品（文面は*.mdから読む）。 */
+/** システムプロンプトの部品（文面は*.mdから読む。prompt_files.ts）。 */
 export type PromptSet = {
   /** 自己認識と人格（persona_self.md→persona.md。どちらもなければnull） */
   persona: string | null;
@@ -210,23 +210,6 @@ export type PromptSet = {
   /** 検索の失敗（{query}を埋める） */
   searchFailed: string;
 };
-
-async function readPromptFile(name: string): Promise<string> {
-  const text = await Bun.file(new URL(`./${name}`, import.meta.url)).text();
-  return text.replaceAll("{emotions}", EMOTIONS.join(", ")).trim();
-}
-
-/** 人格プロンプトと、このフォルダの文面を読む。 */
-export async function loadPromptSet(persona: string | null): Promise<PromptSet> {
-  return {
-    persona: persona?.trim() || null,
-    firstFormat: await readPromptFile("reply_format.md"),
-    finalFormat: await readPromptFile("reply_format_final.md"),
-    antiLoop: await readPromptFile("anti_loop.md"),
-    results: await readPromptFile("search_results.md"),
-    searchFailed: await readPromptFile("search_failed.md"),
-  };
-}
 
 const joinParts = (parts: (string | null | false)[]) =>
   parts.filter((p): p is string => typeof p === "string" && p !== "").join("\n\n");

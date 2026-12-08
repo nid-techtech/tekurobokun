@@ -1,11 +1,10 @@
 import { afterAll, beforeEach, describe, expect, test } from "bun:test";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { MemoryUsageStore } from "../core/memory.ts";
+import { systemClock } from "../core/runtime.ts";
 import { SearchError } from "./engine.ts";
 import { StubWebSearcher } from "./stub.ts";
 import { readResults, TavilyWebSearcher } from "./tavily.ts";
-import { jstMonth, SearchUsage } from "./usage.ts";
+import { SearchUsage } from "./usage.ts";
 
 // Tavilyの代わりに、決まった応答を返すサーバーを立てる。
 let respond: (req: Request, body: Record<string, unknown>) => Response | Promise<Response> = () =>
@@ -22,15 +21,8 @@ const fake = Bun.serve({
 });
 afterAll(() => fake.stop(true));
 
-const dirs: string[] = [];
-afterAll(async () => {
-  for (const d of dirs) await rm(d, { recursive: true, force: true });
-});
-async function tempPath(): Promise<string> {
-  const dir = await mkdtemp(join(tmpdir(), "tekurobokun-usage-"));
-  dirs.push(dir);
-  return join(dir, "data", "usage.json");
-}
+/** メモリに数えるSearchUsage */
+const memoryUsage = () => new SearchUsage({ store: new MemoryUsageStore(), clock: systemClock });
 
 const tavilyResponse = {
   query: "q",
@@ -46,7 +38,7 @@ const tavilyResponse = {
 };
 
 function tavily(over: { apiKey?: string; timeoutMs?: number } = {}) {
-  const usage = new SearchUsage({ path: null });
+  const usage = memoryUsage();
   const searcher = new TavilyWebSearcher({
     config: {
       apiKey: over.apiKey ?? "tvly-test",
@@ -148,7 +140,7 @@ describe("TavilyWebSearcher", () => {
   test("つながらなければnetwork", async () => {
     const searcher = new TavilyWebSearcher({
       config: { apiKey: "k", maxResults: 3, timeoutMs: 2000 },
-      usage: new SearchUsage({ path: null }),
+      usage: memoryUsage(),
       url: "http://127.0.0.1:9/search",
     });
     expect((await failure(searcher.search("q"))).reason).toBe("network");
@@ -172,7 +164,7 @@ describe("readResults", () => {
 
 describe("StubWebSearcher", () => {
   test("決まった抜粋を返し、回数を数える", async () => {
-    const usage = new SearchUsage({ path: null });
+    const usage = memoryUsage();
     const searcher = new StubWebSearcher({
       usage,
       maxResults: 2,
@@ -195,38 +187,31 @@ describe("StubWebSearcher", () => {
 });
 
 describe("SearchUsage", () => {
-  test("月はJSTで、data/usage.jsonに書いて読み戻す", async () => {
-    const path = await tempPath();
-    // 2026-11-30T15:30Z は JSTで12月1日
-    let now = new Date("2026-11-30T14:59:00Z");
-    const usage = new SearchUsage({ path, now: () => now });
-    await usage.load();
+  test("月はJSTで数え、月が変われば0から数える", () => {
+    const store = new MemoryUsageStore();
+    // 2026-11-30T15:00Z は JSTで12月1日
+    let now = Date.parse("2026-11-30T14:59:00Z");
+    const usage = new SearchUsage({ store, clock: { now: () => now } });
     expect(usage.current()).toEqual({ month: "2026-11", count: 0 });
-    await usage.increment();
-    await usage.increment();
-    expect(JSON.parse(await readFile(path, "utf8"))).toEqual({ month: "2026-11", searchCount: 2 });
+    usage.increment();
+    usage.increment();
+    expect(usage.current()).toEqual({ month: "2026-11", count: 2 });
+    expect(store.get("2026-11")).toEqual({ searchCount: 2, inputTokens: 0, outputTokens: 0 });
 
-    const again = new SearchUsage({ path, now: () => now });
-    await again.load();
-    expect(again.current()).toEqual({ month: "2026-11", count: 2 });
-
-    now = new Date("2026-11-30T15:30:00Z");
-    expect(again.current()).toEqual({ month: "2026-12", count: 0 });
-    await again.increment();
-    expect(JSON.parse(await readFile(path, "utf8"))).toEqual({ month: "2026-12", searchCount: 1 });
+    now = Date.parse("2026-11-30T15:30:00Z");
+    expect(usage.current()).toEqual({ month: "2026-12", count: 0 });
+    usage.increment();
+    expect(usage.current()).toEqual({ month: "2026-12", count: 1 });
   });
 
-  test("崩れたファイルは0から数える", async () => {
-    const path = await tempPath();
-    const usage0 = new SearchUsage({ path });
-    await usage0.increment();
-    await writeFile(path, "{broken", "utf8");
-    const usage = new SearchUsage({ path });
-    await usage.load();
-    expect(usage.current().count).toBe(0);
-  });
-
-  test("jstMonth", () => {
-    expect(jstMonth(new Date("2026-12-31T15:00:00Z"))).toBe("2027-01");
+  test("保存に失敗しても例外を投げず、ターミナルに出す", () => {
+    const lines: string[] = [];
+    const store = new MemoryUsageStore();
+    store.add = () => {
+      throw new Error("disk full");
+    };
+    const usage = new SearchUsage({ store, clock: systemClock, log: (l) => lines.push(l) });
+    usage.increment();
+    expect(lines).toEqual(["usage write failed: disk full"]);
   });
 });

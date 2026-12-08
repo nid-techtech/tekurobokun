@@ -4,6 +4,8 @@
 
 import { fileURLToPath } from "node:url";
 import { type ConsoleSettings, ROBOT_SOURCE } from "@tekurobokun/protocol";
+import { type FilterConfig, parseFilterConfig } from "./core/content_filter.ts";
+import type { PairingConfig } from "./core/device_auth.ts";
 import { LLM_ALIASES, type LlmAlias } from "./llm_alias.ts";
 
 /** リポジトリのルート（apps/backend/src から3つ上）。 */
@@ -63,15 +65,6 @@ export type SearchConfig = {
   timeoutMs: number;
 };
 
-export type PairingConfig = {
-  /** 登録コードの有効時間 */
-  codeTtlMs: number;
-  /** failureWindowMsの間にこの回数失敗したら、lockMsの間受け付けない */
-  maxFailures: number;
-  failureWindowMs: number;
-  lockMs: number;
-};
-
 export type TtsConfig = { baseUrl: string; speaker: number };
 
 export type BackendConfig = {
@@ -116,6 +109,11 @@ export async function loadJsonConfig(name: string, dir = CONFIG_DIR): Promise<un
   const base: unknown = await Bun.file(`${dir}${name}.default.json`).json();
   const local = Bun.file(`${dir}${name}.local.json`);
   return (await local.exists()) ? mergeConfig(base, await local.json()) : base;
+}
+
+/** 禁止語リストと定型の返事（filter.default.json＋filter.local.json）。 */
+export async function loadFilterConfig(dir = CONFIG_DIR): Promise<FilterConfig> {
+  return parseFilterConfig(await loadJsonConfig("filter", dir));
 }
 
 class ConfigError extends Error {}

@@ -25,9 +25,13 @@ import {
   loadPersona,
   REPO_ROOT,
 } from "../apps/backend/src/config.ts";
-import { shouldAntiLoop } from "../apps/backend/src/dialogue/anti_loop.ts";
-import { loadPromptSet, parseFirstReply } from "../apps/backend/src/dialogue/engine.ts";
+import { shouldAntiLoop } from "../apps/backend/src/core/anti_loop.ts";
+import { MemoryUsageStore } from "../apps/backend/src/core/memory.ts";
+import { systemClock } from "../apps/backend/src/core/runtime.ts";
+import { parseFirstReply } from "../apps/backend/src/dialogue/engine.ts";
 import { LlamaDialogueEngine } from "../apps/backend/src/dialogue/llama.ts";
+import { loadPromptSet } from "../apps/backend/src/dialogue/prompt_files.ts";
+import { FileUsageStore } from "../apps/backend/src/file_store.ts";
 import type { SearchResult, WebSearcher } from "../apps/backend/src/search/engine.ts";
 import { DEFAULT_STUB_SEARCH_DATA, StubWebSearcher } from "../apps/backend/src/search/stub.ts";
 import { TavilyWebSearcher } from "../apps/backend/src/search/tavily.ts";
@@ -378,13 +382,15 @@ if (targets.length === 0) throw new Error(`no target named ${args.targets?.join(
 let searcher: WebSearcher | null = null;
 if (args.search === "stub") {
   searcher = new StubWebSearcher({
-    usage: new SearchUsage({ path: null }),
+    usage: new SearchUsage({ store: new MemoryUsageStore(), clock: systemClock }),
     data: { ...DEFAULT_STUB_SEARCH_DATA, delayMs: 0 },
     maxResults: backend.search.maxResults,
   });
 } else if (args.search === "tavily") {
-  const usage = new SearchUsage({ path: `${REPO_ROOT}data/usage.json` });
-  await usage.load();
+  const usage = new SearchUsage({
+    store: new FileUsageStore(`${REPO_ROOT}data/usage.json`),
+    clock: systemClock,
+  });
   searcher = new TavilyWebSearcher({ config: backend.search, usage });
 }
 

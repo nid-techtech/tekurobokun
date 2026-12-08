@@ -4,14 +4,19 @@
 // 検索（Tavily）は問い合わせないので常に true とする。T13-3以降のServiceHealthで置き換える。
 
 import type { Health } from "@tekurobokun/protocol";
+import type { Fetch } from "./core/runtime.ts";
 
 export type Probe = () => Promise<boolean>;
 
 /** 一定時間内に2xxが返れば応答ありとするHTTPの問い合わせ。 */
-export function httpProbe(url: string, timeoutMs = 3000): Probe {
+export function httpProbe(
+  url: string,
+  timeoutMs = 3000,
+  fetchFn: Fetch = (input, init) => fetch(input, init),
+): Probe {
   return async () => {
     try {
-      const res = await fetch(url, { signal: AbortSignal.timeout(timeoutMs) });
+      const res = await fetchFn(url, { signal: AbortSignal.timeout(timeoutMs) });
       return res.ok;
     } catch {
       return false;

@@ -6,9 +6,9 @@
 // 返事はJSONの文字列にしてからparseFirstReply・parseReplyを通し、本番と同じ検証を通す。
 
 import type { Emotion, Turn } from "@tekurobokun/protocol";
+import { sleep } from "../core/time.ts";
 import type { LlmAlias } from "../llm_alias.ts";
 import type { SearchResult } from "../search/engine.ts";
-import { sleep } from "../time.ts";
 import {
   type DialogueEngine,
   type DialogueResult,

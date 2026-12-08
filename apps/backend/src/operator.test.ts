@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { Health, StatusMessage } from "@tekurobokun/protocol";
-import { InputSourceRegistry } from "./input_sources.ts";
+import { InputSourceRegistry } from "./core/input_sources.ts";
 import { type KeyInput, OperatorConsole } from "./operator.ts";
 import { StubAvailability } from "./stub_availability.ts";
 

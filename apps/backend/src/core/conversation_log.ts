@@ -1,11 +1,9 @@
 // ConversationLog：会話ログ（imple 3節・7節）。
-// logs/YYYY-MM-DD.jsonl（日付はJST）に、1回の発言につき1行のJSONを追記する。書いた行は書き換えない。
+// 1回の発言につき1行を、LogStore（runtime.ts）に足す。書いた行は書き換えない。
 // LLMに渡す履歴を区切ったときも1行（kind: "history_cleared"）残す。
-// 起動時は、当日のファイルの末尾から表示用の履歴を読み込む（LLMに渡す往復には使わない。区切りの行は飛ばす）。
+// 起動時は、当日（JST）の行の末尾から表示用の履歴を読み込む（LLMに渡す往復には使わない。区切りの行は飛ばす）。
 // v5の行（kind・source・via・sttがなく、入力元がdevice）と、v7までの行（rawFirst・search・model・antiLoopがない）も読む。
 
-import { appendFile, mkdir, readFile } from "node:fs/promises";
-import { join } from "node:path";
 import {
   type Emotion,
   type HistoryClearedReason,
@@ -13,9 +11,10 @@ import {
   type Turn,
   type Via,
 } from "@tekurobokun/protocol";
-import { parseFirstReply } from "./dialogue/engine.ts";
-import { isLlmAlias, type LlmAlias } from "./llm_alias.ts";
-import { toJstIso } from "./time.ts";
+import { parseFirstReply } from "../dialogue/engine.ts";
+import { isLlmAlias, type LlmAlias } from "../llm_alias.ts";
+import type { Clock, LogStore } from "./runtime.ts";
+import { jstDate } from "./time.ts";
 
 export type LogEntry = {
   /** 行の種類（v5の行にはなく、turnとして読む） */
@@ -56,11 +55,6 @@ export type ClearEntry = { kind: "history_cleared"; at: string; reason: HistoryC
 
 /** 会話ログの1行。 */
 export type LogLine = LogEntry | ClearEntry;
-
-/** 日時（+09:00のISO 8601）から、その日のファイル名（YYYY-MM-DD.jsonl）。 */
-export function logFileName(at: string): string {
-  return `${at.slice(0, 10)}.jsonl`;
-}
 
 type Obj = Record<string, unknown>;
 const isObj = (v: unknown): v is Obj => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -181,56 +175,44 @@ export function entryToTurn(entry: LogEntry, id: string): Turn {
 }
 
 export type ConversationLogOptions = {
-  /** ログのディレクトリ（例：リポジトリのlogs/） */
-  dir: string;
-  now?: () => Date;
+  store: LogStore;
+  clock: Clock;
   /** 書き込みの失敗をターミナルに出す */
   log?: (line: string) => void;
 };
 
 export class ConversationLog {
-  private readonly now: () => Date;
   private readonly log: (line: string) => void;
-  /** 書き込みを順に行うための列（追記の順序を発言の順にそろえる） */
-  private queue: Promise<void> = Promise.resolve();
 
   constructor(private readonly options: ConversationLogOptions) {
-    this.now = options.now ?? (() => new Date());
     this.log = options.log ?? (() => {});
   }
 
-  /** 1行を追記する。失敗しても会話は止めず、ターミナルに出す。 */
-  append(entry: LogLine): Promise<void> {
-    const path = join(this.options.dir, logFileName(entry.at));
-    const line = `${JSON.stringify(entry)}\n`;
-    this.queue = this.queue.then(async () => {
-      try {
-        await mkdir(this.options.dir, { recursive: true });
-        await appendFile(path, line, "utf8");
-      } catch (e) {
-        this.log(`log write failed: ${e instanceof Error ? e.message : String(e)}`);
-      }
-    });
-    return this.queue;
+  /** 1行を足す。失敗しても会話は止めず、ターミナルに出す。 */
+  append(entry: LogLine): void {
+    try {
+      this.options.store.append(entry);
+    } catch (e) {
+      this.log(`log write failed: ${e instanceof Error ? e.message : String(e)}`);
+    }
   }
 
-  /** 当日（JST）のファイルの末尾から、表示用の履歴をlimit件まで読む（古い順）。 */
-  async loadRecent(limit: number): Promise<Turn[]> {
+  /** 当日（JST）の行の末尾から、表示用の履歴をlimit件まで読む（古い順）。読めなければ空。 */
+  loadRecent(limit: number): Turn[] {
     if (limit <= 0) return [];
-    const name = logFileName(toJstIso(this.now()));
-    let text: string;
+    const today = jstDate(this.options.clock.now());
+    let lines: string[];
     try {
-      text = await readFile(join(this.options.dir, name), "utf8");
-    } catch {
-      return []; // 当日のファイルがまだない
+      lines = [...this.options.store.export(today, today)];
+    } catch (e) {
+      this.log(`log read failed: ${e instanceof Error ? e.message : String(e)}`);
+      return [];
     }
-    const entries = text
-      .split(/\r?\n/)
-      .filter((line) => line.trim() !== "")
+    const entries = lines
       .map(parseLogLine)
       // STTが失敗した行（文字がない）は、表示用の履歴に戻さない。
       .filter((e): e is LogEntry => e !== null && e.error !== "stt_unavailable")
       .slice(-limit);
-    return entries.map((e, i) => entryToTurn(e, `log-${name.slice(0, 10)}-${i}`));
+    return entries.map((e, i) => entryToTurn(e, `log-${today}-${i}`));
   }
 }

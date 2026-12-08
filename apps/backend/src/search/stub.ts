@@ -3,7 +3,7 @@
 // 抜粋と語はstub_results.json（日本語の文字をコードに直書きしないため）。
 // 回数は本物と同じく数える（月ごとに数えられることをスタブで確かめるため）。
 
-import { sleep } from "../time.ts";
+import { sleep } from "../core/time.ts";
 import {
   type MonthCount,
   SearchError,
@@ -46,10 +46,10 @@ export class StubWebSearcher implements WebSearcher {
       throw new SearchError("quota", "stub: simulated quota exceeded", elapsed());
     }
     if (query.includes(this.data.failTrigger)) {
-      void this.options.usage.increment();
+      this.options.usage.increment();
       throw new SearchError("stub", "stub: simulated search failure", elapsed());
     }
-    void this.options.usage.increment();
+    this.options.usage.increment();
     const max = this.options.maxResults ?? this.data.results.length;
     return { results: this.data.results.slice(0, max).map((r) => ({ ...r })), ms: elapsed() };
   }

@@ -1,12 +1,11 @@
 // ContentFilter：入力と返事の禁止語の検査（imple 3節・4節、スペックシート2節）。
 // 引っかかったら定型の返事に差し替える。入力が引っかかった場合は、LLMに渡さない（ConversationSession）。
 //
-// 禁止語リストと定型の返事は config/filter.default.json（＋filter.local.json）に書く。
+// 禁止語リストと定型の返事は config/filter.default.json（＋filter.local.json）に書く（読むのはconfig.ts）。
 // 照合は、全角・半角と大文字・小文字、空白の違いを無視した部分一致で行う（カタカナとひらがなは区別する）。
 // 音声入力（ディクテーション）の表記の揺れでも抜けにくくするため。
 
 import { type Emotion, isEmotion } from "@tekurobokun/protocol";
-import { CONFIG_DIR, loadJsonConfig } from "./config.ts";
 
 export type FilterReply = { say: string; emotion: Emotion };
 
@@ -79,8 +78,4 @@ export function parseFilterConfig(raw: unknown): FilterConfig {
     return { say: r.say.trim(), emotion: r.emotion };
   });
   return { words: [...words], replies: parsed };
-}
-
-export async function loadFilterConfig(dir = CONFIG_DIR): Promise<FilterConfig> {
-  return parseFilterConfig(await loadJsonConfig("filter", dir));
 }

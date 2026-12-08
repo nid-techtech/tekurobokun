@@ -2,26 +2,23 @@
 //
 // - 登録コード：`XXXX-XXXX`の8文字。読み違えやすい文字を除いた31文字から乱数で作る。
 //   有効はcodeTtlMs（既定60秒）・1回限り。同時に有効なコードは1つ（新しく発行すると古いものは失効）
-// - トークン：32バイトの乱数（base64url）。保存するのはSHA-256だけ（data/devices.json）
+// - トークン：32バイトの乱数（base64url）。保存するのはSHA-256だけ
 // - 失敗の制限：接続元ごとに、failureWindowMsの間にmaxFailures回失敗したら、lockMsの間受け付けない
 //
-// 時計と乱数は差し替えられる（テスト）。ファイルの読み書きはDeviceStoreに分ける。
+// 時計・乱数・端末の保存（DeviceStore）は受け取る（runtime.ts）。登録コードと失敗の記録はメモリだけに持つ。
 
-import { createHash } from "node:crypto";
-import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
-import { dirname } from "node:path";
 import {
   type Device,
   type DeviceRole,
-  isDeviceRole,
   normalizePairingCode,
   PAIRING_ALPHABET,
   type PairFailedReason,
 } from "@tekurobokun/protocol";
-import type { PairingConfig } from "./config.ts";
+import { sha256Hex, toBase64Url, toHex } from "./bytes.ts";
+import type { Clock, DeviceStore, Random } from "./runtime.ts";
 import { toJstIso } from "./time.ts";
 
-/** data/devices.json の1行。無効化した行も残す。 */
+/** 保存する端末の1行。無効化した行も残す。 */
 export type DeviceRecord = {
   id: string;
   role: DeviceRole;
@@ -33,71 +30,14 @@ export type DeviceRecord = {
   revokedAt: string | null;
 };
 
-export interface DeviceStore {
-  load(): Promise<DeviceRecord[]>;
-  save(records: readonly DeviceRecord[]): Promise<void>;
-}
-
-type Obj = Record<string, unknown>;
-const isObj = (v: unknown): v is Obj => typeof v === "object" && v !== null && !Array.isArray(v);
-
-function toRecord(v: unknown): DeviceRecord | null {
-  if (!isObj(v)) return null;
-  const { id, role, name, tokenHash, registeredAt, revokedAt } = v;
-  if (typeof id !== "string" || !isDeviceRole(role) || typeof name !== "string") return null;
-  if (typeof tokenHash !== "string" || typeof registeredAt !== "string") return null;
-  if (!(revokedAt === null || typeof revokedAt === "string")) return null;
-  return { id, role, name, tokenHash, registeredAt, revokedAt };
-}
-
-/** JSONファイルに保存する。書くときは一時ファイルに書いてから置き換える。 */
-export class FileDeviceStore implements DeviceStore {
-  /** 書き込みを順に行うための列 */
-  private queue: Promise<void> = Promise.resolve();
-
-  constructor(private readonly path: string) {}
-
-  async load(): Promise<DeviceRecord[]> {
-    let text: string;
-    try {
-      text = await readFile(this.path, "utf8");
-    } catch (e) {
-      if ((e as NodeJS.ErrnoException).code === "ENOENT") return [];
-      throw e;
-    }
-    const raw: unknown = JSON.parse(text);
-    if (!Array.isArray(raw)) throw new Error(`${this.path}: must be an array`);
-    return raw.map((item, i) => {
-      const record = toRecord(item);
-      if (!record) throw new Error(`${this.path}: item ${i} is malformed`);
-      return record;
-    });
-  }
-
-  save(records: readonly DeviceRecord[]): Promise<void> {
-    const text = `${JSON.stringify(records, null, 2)}\n`;
-    const run = async () => {
-      await mkdir(dirname(this.path), { recursive: true });
-      const tmp = `${this.path}.tmp`;
-      await writeFile(tmp, text, "utf8");
-      await rename(tmp, this.path);
-    };
-    const next = this.queue.then(run, run);
-    this.queue = next.catch(() => {});
-    return next;
-  }
-}
-
-/** メモリだけに持つ（テスト・開発用）。 */
-export class MemoryDeviceStore implements DeviceStore {
-  records: DeviceRecord[] = [];
-  async load(): Promise<DeviceRecord[]> {
-    return structuredClone(this.records);
-  }
-  async save(records: readonly DeviceRecord[]): Promise<void> {
-    this.records = structuredClone([...records]);
-  }
-}
+export type PairingConfig = {
+  /** 登録コードの有効時間 */
+  codeTtlMs: number;
+  /** failureWindowMsの間にこの回数失敗したら、lockMsの間受け付けない */
+  maxFailures: number;
+  failureWindowMs: number;
+  lockMs: number;
+};
 
 export type IssuedCode = { code: string; expiresAt: Date };
 
@@ -123,8 +63,8 @@ export type DeviceAuthOptions = {
   pairing: PairingConfig;
   /** 登録できるconsoleの名前（設定のinputSources.consoles） */
   consoles: readonly string[];
-  now?: () => number;
-  randomBytes?: (n: number) => Uint8Array;
+  clock: Clock;
+  random: Random;
   log?: (line: string) => void;
 };
 
@@ -134,19 +74,15 @@ const TOKEN_BYTES = 32;
 /** 失効した・使ったコードを覚えておく数（「古いコード」と「間違い」を見分けるため） */
 const PAST_CODES = 16;
 
-export const hashToken = (token: string): string =>
-  createHash("sha256").update(token).digest("hex");
-
-const base64url = (bytes: Uint8Array): string => Buffer.from(bytes).toString("base64url");
-const hex = (bytes: Uint8Array): string => Buffer.from(bytes).toString("hex");
+export const hashToken = (token: string): string => sha256Hex(token);
 
 /** 偏りなく、alphabetからn文字を選ぶ（受け付けない値を捨てる）。 */
-export function randomCode(randomBytes: (n: number) => Uint8Array): string {
+export function randomCode(random: Random): string {
   const size = PAIRING_ALPHABET.length;
   const limit = 256 - (256 % size);
   let chars = "";
   while (chars.length < 8) {
-    for (const b of randomBytes(16)) {
+    for (const b of random.bytes(16)) {
       if (b >= limit) continue;
       chars += PAIRING_ALPHABET[b % size];
       if (chars.length === 8) break;
@@ -158,32 +94,26 @@ export function randomCode(randomBytes: (n: number) => Uint8Array): string {
 type Failures = { times: number[]; lockedUntil: number };
 
 export class DeviceAuth {
-  private records: DeviceRecord[] = [];
   private current: { code: string; expiresAt: number } | null = null;
   /** 失効したコードと使ったコード（古い順。PAST_CODES件まで） */
   private readonly past = new Map<string, "expired" | "used">();
   private readonly failures = new Map<string, Failures>();
-  private readonly now: () => number;
-  private readonly randomBytes: (n: number) => Uint8Array;
   private readonly log: (line: string) => void;
 
   constructor(private readonly options: DeviceAuthOptions) {
-    this.now = options.now ?? (() => Date.now());
-    this.randomBytes = options.randomBytes ?? ((n) => crypto.getRandomValues(new Uint8Array(n)));
     this.log = options.log ?? (() => {});
   }
 
-  /** 保存済みの端末を読み込む（起動時）。 */
-  async load(): Promise<void> {
-    this.records = await this.options.store.load();
+  private now(): number {
+    return this.options.clock.now();
   }
 
   /** 登録コードを発行する。前のコードは失効する。 */
   issueCode(): IssuedCode {
     if (this.current) this.remember(this.current.code, "expired");
-    let code = randomCode(this.randomBytes);
+    let code = randomCode(this.options.random);
     // 覚えているコードと同じ値が出たら引き直す（同じコードが「古い」とも「有効」ともならないよう）
-    while (this.past.has(code)) code = randomCode(this.randomBytes);
+    while (this.past.has(code)) code = randomCode(this.options.random);
     const expiresAt = this.now() + this.options.pairing.codeTtlMs;
     this.current = { code, expiresAt };
     return { code, expiresAt: new Date(expiresAt) };
@@ -202,8 +132,8 @@ export class DeviceAuth {
     return f !== undefined && this.now() < f.lockedUntil;
   }
 
-  /** 登録コードをトークンと交換する。成功したら端末を保存する。 */
-  async pair(req: PairRequest): Promise<PairResult> {
+  /** 登録コードをトークンと交換する。成功したら端末を保存する（保存に失敗したら例外を投げる）。 */
+  pair(req: PairRequest): PairResult {
     if (this.isLocked(req.origin)) return { ok: false, reason: "rate_limited" };
 
     const name = req.role === "robot" ? ROBOT_DEVICE_NAME : (req.device ?? "");
@@ -225,21 +155,20 @@ export class DeviceAuth {
       return this.fail(req.origin, "expired");
     }
 
-    // 1回限り：使ったらすぐ失効させる（保存の間に同じコードが届いても通さない）。
+    // 1回限り：使ったらすぐ失効させる（保存に失敗しても、同じコードは通さない）。
     this.remember(cur.code, "used");
     this.current = null;
-    const token = base64url(this.randomBytes(TOKEN_BYTES));
+    const token = toBase64Url(this.options.random.bytes(TOKEN_BYTES));
     const device: DeviceRecord = {
-      id: hex(this.randomBytes(8)),
+      id: toHex(this.options.random.bytes(8)),
       role: req.role,
       name,
       tokenHash: hashToken(token),
-      registeredAt: toJstIso(new Date(this.now())),
+      registeredAt: toJstIso(this.now()),
       revokedAt: null,
     };
-    this.records.push(device);
     this.failures.delete(req.origin);
-    await this.options.store.save(this.records);
+    this.options.store.put(device);
     this.log(`paired ${device.role} "${device.name}" (${device.id})`);
     return { ok: true, token, device: structuredClone(device) };
   }
@@ -248,25 +177,25 @@ export class DeviceAuth {
   verify(token: string | null): VerifyResult {
     if (token === null || token === "") return { ok: false, reason: "missing" };
     const hash = hashToken(token);
-    const record = this.records.find((r) => r.tokenHash === hash);
+    const record = this.options.store.list().find((r) => r.tokenHash === hash);
     if (!record) return { ok: false, reason: "invalid" };
     if (record.revokedAt !== null) return { ok: false, reason: "revoked" };
     return { ok: true, device: structuredClone(record) };
   }
 
   /** 端末を無効にする。なければ・すでに無効ならfalse。 */
-  async revoke(id: string): Promise<boolean> {
-    const record = this.records.find((r) => r.id === id && r.revokedAt === null);
+  revoke(id: string): boolean {
+    const record = this.options.store.list().find((r) => r.id === id && r.revokedAt === null);
     if (!record) return false;
-    record.revokedAt = toJstIso(new Date(this.now()));
-    await this.options.store.save(this.records);
+    this.options.store.revoke(id, toJstIso(this.now()));
     this.log(`revoked ${record.role} "${record.name}" (${record.id})`);
     return true;
   }
 
   /** 有効な（無効化していない）端末。connectedは呼び出し側で決める。 */
   devices(isConnected: (id: string) => boolean = () => false): Device[] {
-    return this.records
+    return this.options.store
+      .list()
       .filter((r) => r.revokedAt === null)
       .map((r) => ({
         id: r.id,

@@ -17,6 +17,7 @@
 //     本当にそう言った発話の一部を捨てないため）。空白・句読点・記号を除き、NFKCで揃えてから比べる
 
 import type { SttConfig } from "../config.ts";
+import type { Fetch } from "../core/runtime.ts";
 import { type Recognition, type SpeechRecognizer, SttError } from "./engine.ts";
 
 export type WhisperConfig = SttConfig["whisper"];
@@ -34,8 +35,6 @@ export type Transcription = {
   logprobs: number[];
   ms: number;
 };
-
-type Fetch = (input: string, init?: RequestInit) => Promise<Response>;
 
 /** 応答の確かめ（/health）の時間切れの上限 */
 const PROBE_TIMEOUT_MS = 3000;

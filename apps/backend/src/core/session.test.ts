@@ -1,7 +1,5 @@
 import { describe, expect, test } from "bun:test";
 import type { BroadcastMessage, Health, SpeechMessage, Turn } from "@tekurobokun/protocol";
-import { type ContentFilter, WordListFilter } from "./content_filter.ts";
-import type { ClearEntry, LogEntry } from "./conversation_log.ts";
 import {
   type DialogueEngine,
   type DialogueResult,
@@ -9,13 +7,16 @@ import {
   LlmError,
   LlmTimeoutError,
   type ReplyOptions,
-} from "./dialogue/engine.ts";
+} from "../dialogue/engine.ts";
+import type { LlmAlias } from "../llm_alias.ts";
+import { SearchError, type SearchResult, type WebSearcher } from "../search/engine.ts";
+import { type Recognition, type SpeechRecognizer, SttError } from "../stt/engine.ts";
+import { type Speech, splitSentences, type TtsEngine, TtsError } from "../tts/engine.ts";
+import { type ContentFilter, WordListFilter } from "./content_filter.ts";
+import type { ClearEntry, LogEntry } from "./conversation_log.ts";
 import { InputSourceRegistry } from "./input_sources.ts";
-import type { LlmAlias } from "./llm_alias.ts";
-import { SearchError, type SearchResult, type WebSearcher } from "./search/engine.ts";
-import { ConversationSession, DEFAULT_LISTENING_TIMEOUT_MS, type Timers } from "./session.ts";
-import { type Recognition, type SpeechRecognizer, SttError } from "./stt/engine.ts";
-import { type Speech, splitSentences, type TtsEngine, TtsError } from "./tts/engine.ts";
+import type { Clock, Random, Timers } from "./runtime.ts";
+import { ConversationSession, DEFAULT_LISTENING_TIMEOUT_MS } from "./session.ts";
 
 /** 合成の結果を外から渡すまで待つTtsEngine。1文の長さは1000ms。 */
 class ManualTts implements TtsEngine {
@@ -58,10 +59,14 @@ class ManualStt implements SpeechRecognizer {
 }
 
 /** 手で進める時計とタイマー。 */
-class ManualClock implements Timers {
+class ManualClock implements Clock, Timers {
   ms = Date.parse("2026-11-14T01:02:11.000Z");
   private queue: { at: number; fn: () => void; id: number }[] = [];
   private nextId = 0;
+
+  now(): number {
+    return this.ms;
+  }
 
   set(fn: () => void, ms: number): unknown {
     const id = ++this.nextId;
@@ -81,6 +86,9 @@ class ManualClock implements Timers {
     for (const t of due) t.fn();
   }
 }
+
+/** 0だけを返す乱数（発言のidはnewIdで決めるため使わない）。 */
+const zeroRandom: Random = { bytes: (n) => new Uint8Array(n) };
 
 /** 結果を外から渡すまで待つWebSearcher。 */
 class ManualSearcher implements WebSearcher {
@@ -227,8 +235,9 @@ function setup(
     sendToRobot: (m) => speeches.push(m),
     displayTurns: options.displayTurns ?? 50,
     speakingGraceMs: 5000,
-    now: () => new Date(clock.ms),
+    clock,
     timers: clock,
+    random: zeroRandom,
     newId: () => `t${++id}`,
     onLlmTimeout: () => timeouts.push(clock.ms),
   });
@@ -589,8 +598,9 @@ describe("ConversationSession（会話ログ）", () => {
       sendToRobot: (m) => s.speeches.push(m),
       displayTurns: 50,
       speakingGraceMs: 5000,
-      now: () => new Date(s.clock.ms),
+      clock: s.clock,
       timers: s.clock,
+      random: zeroRandom,
       newId: () => "t1",
       record: (e) => (e.kind === "turn" ? entries.push(e) : clears.push(e)),
     });
@@ -757,8 +767,9 @@ describe("ConversationSession（機体のマイク）", () => {
       sendToRobot: (m) => s.speeches.push(m),
       displayTurns: 50,
       speakingGraceMs: 5000,
-      now: () => new Date(s.clock.ms),
+      clock: s.clock,
       timers: s.clock,
+      random: zeroRandom,
       newId: () => `v${++id}`,
       record: (e) => (e.kind === "turn" ? entries.push(e) : clears.push(e)),
     });
@@ -1000,8 +1011,9 @@ describe("ConversationSession（調べ中）", () => {
       sendToRobot: (m) => s.speeches.push(m),
       displayTurns: 50,
       speakingGraceMs: 5000,
-      now: () => new Date(s.clock.ms),
+      clock: s.clock,
       timers: s.clock,
+      random: zeroRandom,
       newId: () => "t1",
       record: (e) => (e.kind === "turn" ? entries.push(e) : clears.push(e)),
       onLlmTimeout: () => timeouts.push(s.clock.ms),
@@ -1212,8 +1224,9 @@ describe("ConversationSession（質問のループ・履歴の区切り）", () 
       sendToRobot: (m) => s.speeches.push(m),
       displayTurns: 50,
       speakingGraceMs: 5000,
-      now: () => new Date(s.clock.ms),
+      clock: s.clock,
       timers: s.clock,
+      random: zeroRandom,
       newId: () => `t${++id}`,
       questionLoopThreshold: 2,
       idleResetMs: IDLE_RESET_MS,

@@ -3,7 +3,7 @@
 // 複数ターンの台本の集計（質問で終わった割合、同じ型の質問が続いた回数）、考えた時間の要約。
 
 import type { LlmConfig } from "../../apps/backend/src/config.ts";
-import { endsWithQuestion } from "../../apps/backend/src/dialogue/anti_loop.ts";
+import { endsWithQuestion } from "../../apps/backend/src/core/anti_loop.ts";
 
 /** 接続先。name・baseUrlのほかは、書かなければbackendのllmの値。matchは読み込み中のモデルの確かめに使う */
 export type BenchTarget = { name: string; match?: string } & Partial<LlmConfig>;

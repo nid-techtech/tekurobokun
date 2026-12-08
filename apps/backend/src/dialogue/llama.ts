@@ -7,6 +7,7 @@
 
 import type { Turn } from "@tekurobokun/protocol";
 import type { LlmConfig, LlmModelConfig } from "../config.ts";
+import type { Fetch } from "../core/runtime.ts";
 import type { LlmAlias } from "../llm_alias.ts";
 import type { SearchResult } from "../search/engine.ts";
 import {
@@ -34,15 +35,19 @@ export type LlamaEngineOptions = {
   /** 起動時の別名（既定main） */
   alias?: LlmAlias;
   prompts: PromptSet;
+  /** 外部へのHTTP（なければ実行環境のfetch） */
+  fetch?: Fetch;
 };
 
 type Schema = typeof FIRST_REPLY_SCHEMA | typeof REPLY_SCHEMA;
 
 export class LlamaDialogueEngine implements DialogueEngine {
   private alias: LlmAlias;
+  private readonly fetch: Fetch;
 
   constructor(private readonly options: LlamaEngineOptions) {
     this.alias = options.alias ?? "main";
+    this.fetch = options.fetch ?? ((input, init) => fetch(input, init));
   }
 
   activeModel(): LlmAlias {
@@ -123,7 +128,7 @@ export class LlamaDialogueEngine implements DialogueEngine {
     let res: Response;
     let parsed: unknown;
     try {
-      res = await fetch(`${baseUrl}/v1/chat/completions`, {
+      res = await this.fetch(`${baseUrl}/v1/chat/completions`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(body),

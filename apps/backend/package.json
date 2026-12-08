@@ -7,7 +7,7 @@
   "scripts": {
     "start": "bun src/index.ts",
     "stub": "bun src/index.ts --stub",
-    "typecheck": "tsc -p ."
+    "typecheck": "tsc -p . && tsc -p tsconfig.core.json"
   },
   "dependencies": {
     "@tekurobokun/protocol": "workspace:*"

@@ -22,8 +22,8 @@ import {
   parseMicRequest,
 } from "@tekurobokun/protocol";
 import type { Server as BunServer, ServerWebSocket } from "bun";
-import type { DeviceAuth } from "./device_auth.ts";
-import { toJstIso } from "./time.ts";
+import type { DeviceAuth } from "./core/device_auth.ts";
+import { toJstIso } from "./core/time.ts";
 
 export const ADMIN_HOST = "127.0.0.1";
 const TOPIC_EVENTS = "events";
@@ -177,7 +177,7 @@ export class AdminApi {
     if (pathname.startsWith(prefix)) {
       if (method !== "DELETE") return error(405, "method not allowed");
       const id = decodeURIComponent(pathname.slice(prefix.length));
-      if (!(await this.options.auth.revoke(id))) return error(404, "no such device");
+      if (!this.options.auth.revoke(id)) return error(404, "no such device");
       this.options.onRevoked?.(id);
       this.event("unpaired", id);
       this.publishStatus();

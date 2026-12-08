@@ -509,15 +509,17 @@ Phaseの推奨: Sonnet・high以上
 
 ## Phase 13: Workersへの土台（スタブで全体が動く）
 Phaseの推奨: Opus・high以上
-引き継ぎ: T13-1は完了（`bun run check`通過）。次はT13-2（推奨Opus・xhigh以上。`/clear`してから）。Bunのbackend・ランチャー・CLIは、v8の振る舞いのまま型だけv9に合わせてある（T13-1のメモ）。`health.tts`は文字列なので、真偽で判定しない（`=== "down"`）
+引き継ぎ: T13-1・T13-2は完了。次はT13-3（Workerは`src/worker/`に置き、`src/core/`のモジュールに`core/runtime.ts`の保存のSQLiteの実装を渡す。T13-2のメモ）。未解決：ルートの`tekurobokun_SPEC.md`・`tekurobokun_system_const.html`（v9の下書き。b92c6b8・ecb2a37で入った）でBiomeが失敗し、`bun run check`はその1件だけ通らない（T13-2の前から）。Bunのbackend・ランチャー・CLIは、v8の振る舞いのまま型だけv9に合わせてある（T13-1のメモ）。`health.tts`は文字列なので、真偽で判定しない（`=== "down"`）
 - [x] T13-1 【エージェント】`packages/protocol`をv9の形にする（imple 4節）：整数の`PROTOCOL_VERSION`（`1`）を置き、`hello`で送る。食い違えば`protocol_mismatch`を返して切断する。返事に`gesture`、ログの行に聞き流しの印と出典を足す。`Health`を`stt`・`llm`・`tts`・`search`と機体の接続にし、ttsの状態（稼働中・起動中・休止）を足す。管理用APIの型をv9の一覧にする（正副のLLMとランチャーのハートビートの型は消す）。検証関数と単体テストも直す
   - 依存: T12-3
   - メモ: 2.0.0のタグを打ってから着手する
   - 実施: Opus・high
   - メモ: protocolに`PROTOCOL_VERSION`・`protocolMismatch`・`parseGestureRequest`・`parseLogsRange`を足した。`protocol`のないhello（v8まで）は0として読み、食い違いにする。出典のURLはhttp・httpsだけ通す。管理用APIのパスは`/admin/api/*`（`/admin/events`はそのまま）。利用側が壊れるため、ユーザーの判断で、利用側をv8の振る舞いのまま型だけ合わせた：Bunのbackendは`gesture: "none"`・`gestureEnabled: true`・`search: true`・ttsは`running`か`down`、出典はTavilyの結果から、`usage`のトークン数と`logCount`は0、LLMの時間切れは`service_down`（`llm timeout …`）、helloの版の食い違いで切断（close 4002）。正副の切り替えのAPIとCLIの`model`をなくし、`LlmAlias`はbackend（`llm_alias.ts`）とランチャーの中に移した（ランチャーの副への切り替えはbackendに伝わらない）。機体とconsoleはhelloで版を送るだけ（`protocol_mismatch`の画面はT13-5）。`CONTRIBUTING.md`から`admin model`の行を消した
-- [ ] T13-2 【エージェント】backendの中身から実行環境を切り出す：`ConversationSession`・`InputSourceRegistry`・`DeviceAuth`・`ContentFilter`・`ConversationLog`が使う時刻・保存（端末・検索回数・会話ログ）・乱数・`fetch`をインターフェースにして注入する形にし、テストはメモリの実装で動かす。振る舞いは変えず、既存の単体テストが通るようにする
+- [x] T13-2 【エージェント】backendの中身から実行環境を切り出す：`ConversationSession`・`InputSourceRegistry`・`DeviceAuth`・`ContentFilter`・`ConversationLog`が使う時刻・保存（端末・検索回数・会話ログ）・乱数・`fetch`をインターフェースにして注入する形にし、テストはメモリの実装で動かす。振る舞いは変えず、既存の単体テストが通るようにする
   - 推奨: Opus・xhigh以上
   - 依存: T13-1
+  - 実施: Opus・xhigh
+  - メモ: 5つのクラスと`time.ts`・`anti_loop.ts`を`apps/backend/src/core/`に移した。`core/runtime.ts`に`Clock`・`Random`・`Timers`・`Fetch`と、同期の保存`DeviceStore`・`UsageStore`・`LogStore`（imple 4節の形。DOのSQLiteに合わせて同期）、Web標準の実装（`systemClock`・`cryptoRandom`・`systemTimers`）を置き、`core/memory.ts`にメモリの実装、Bunのファイルの実装（v8のファイルの形）は`src/file_store.ts`（T13-6でなくす）。coreは`tsconfig.core.json`（Bunの型なし、libはES2022とDOM）でも型検査し、backendの`typecheck`に含めた。保存が同期になったため、`DeviceAuth.pair`・`revoke`、`ConversationLog.append`・`loadRecent`、`SearchUsage.increment`は同期にした（`DeviceAuth.load`と`SearchUsage.load`はなくした）。トークンのSHA-256とbase64はcoreの自前の実装（helloで同期に照合するため。node:crypto・Bufferと同じ値をテストで確かめた）。`LogStore.export`の範囲はJSTの日付で両端を含み、`at`の昇順。`data/usage.json`にトークン数の項目を足した（v8のファイルは0として読む）。`loadFilterConfig`は`config.ts`へ、プロンプトの文面の読み込み（`Bun.file`）は`dialogue/prompt_files.ts`へ分けた。llama・Tavily・`httpProbe`にも`fetch`を渡せるようにした。保存の実装の同じ振る舞いは`src/stores.test.ts`で確かめる（SQLiteの実装もここに足せる）
 - [ ] T13-3 【エージェント】Workerの入口と`RobotHub`（Durable Object）を作る：`wrangler.jsonc`（名前`tekurobokun`、`vars`、SQLiteのmigrations、consoleの静的配信）、WSSの受け口（WebSocket Hibernation API。接続ごとの端末の情報は接続に添付して持つ）、SQLiteの保存の実装（端末・検索回数・会話ログ）、3か月より古いログの削除（alarm）、音声認識・LLM・声のスタブ。APIキーなしで`wrangler dev`で動くようにする。Wranglerは着手時の最新を使い、APIは公式ドキュメントで確かめる
   - 依存: T13-2
 - [ ] T13-4 【エージェント】管理用APIを作る：Accessで守るパス（imple 4節）、WorkerでのAccessのJWTの確認（チームのドメインと`aud`は`vars`、`wrangler dev`のときだけ確認を外せる）、HTTPの各操作、`/admin/events`（WebSocket）、会話ログのJSON Linesの書き出し、ttsを起こす・身振りの停止の受け口（状態を持ち、配信する）。開発用のCLI（`scripts/admin.ts`）を新しい管理用APIに合わせ、`OperatorConsole`をなくす

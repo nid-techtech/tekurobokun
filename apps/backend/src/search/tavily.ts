@@ -10,6 +10,7 @@
 // （時間切れ・5xxは、クレジットを使った可能性があるため数える。無料枠に対して多めに数える側に倒す）。
 
 import type { SearchConfig } from "../config.ts";
+import type { Fetch } from "../core/runtime.ts";
 import {
   type MonthCount,
   SearchError,
@@ -36,13 +37,17 @@ export type TavilyOptions = {
   usage: SearchUsage;
   /** 接続先（テストで差し替える） */
   url?: string;
+  /** 外部へのHTTP（なければ実行環境のfetch） */
+  fetch?: Fetch;
 };
 
 export class TavilyWebSearcher implements WebSearcher {
   private readonly url: string;
+  private readonly fetch: Fetch;
 
   constructor(private readonly options: TavilyOptions) {
     this.url = options.url ?? TAVILY_SEARCH_URL;
+    this.fetch = options.fetch ?? ((input, init) => fetch(input, init));
   }
 
   /** 送る本文。 */
@@ -65,7 +70,7 @@ export class TavilyWebSearcher implements WebSearcher {
 
     let res: Response;
     try {
-      res = await fetch(this.url, {
+      res = await this.fetch(this.url, {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${apiKey}` },
         body: JSON.stringify(this.requestBody(query)),
@@ -73,7 +78,7 @@ export class TavilyWebSearcher implements WebSearcher {
       });
     } catch (e) {
       const timedOut = e instanceof Error && e.name === "TimeoutError";
-      if (timedOut) void this.options.usage.increment();
+      if (timedOut) this.options.usage.increment();
       throw new SearchError(
         timedOut ? "timeout" : "network",
         `tavily request failed: ${e instanceof Error ? e.message : String(e)}`,
@@ -89,7 +94,7 @@ export class TavilyWebSearcher implements WebSearcher {
         elapsed(),
       );
     }
-    void this.options.usage.increment();
+    this.options.usage.increment();
     if (!res.ok) {
       throw new SearchError(
         "http",

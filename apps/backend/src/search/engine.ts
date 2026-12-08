@@ -2,7 +2,7 @@
 // 実装はTavilyWebSearcher（Tavily Search APIをRESTで直接呼ぶ）とStubWebSearcher（決まった抜粋）。
 // 失敗（無料枠の使い切り・時間切れ・通信など）は理由つきの例外で知らせ、
 // ConversationSessionが結果なしで2回目の問い合わせをする。
-// 今月の回数はSearchUsage（data/usage.json。月はJST）で数える。
+// 今月の回数はSearchUsage（UsageStoreに保存する。月はJST）で数える。
 
 export type SearchResult = { title: string; url: string; snippet: string };
 export type SearchOutcome = { results: SearchResult[]; ms: number };

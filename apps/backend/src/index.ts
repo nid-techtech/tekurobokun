@@ -3,22 +3,31 @@
 
 import { type AdminStatus, pairingQrText } from "@tekurobokun/protocol";
 import { AdminApi } from "./admin_api.ts";
-import { CONFIG_DIR, loadBackendConfig, loadPersona, REPO_ROOT } from "./config.ts";
-import { loadFilterConfig, WordListFilter } from "./content_filter.ts";
-import { ConversationLog } from "./conversation_log.ts";
-import { DeviceAuth, FileDeviceStore } from "./device_auth.ts";
-import { type DialogueEngine, loadPromptSet } from "./dialogue/engine.ts";
+import {
+  CONFIG_DIR,
+  loadBackendConfig,
+  loadFilterConfig,
+  loadPersona,
+  REPO_ROOT,
+} from "./config.ts";
+import { WordListFilter } from "./core/content_filter.ts";
+import { ConversationLog } from "./core/conversation_log.ts";
+import { DeviceAuth } from "./core/device_auth.ts";
+import { InputSourceRegistry } from "./core/input_sources.ts";
+import { cryptoRandom, systemClock, systemTimers } from "./core/runtime.ts";
+import { ConversationSession } from "./core/session.ts";
+import type { DialogueEngine } from "./dialogue/engine.ts";
 import { LlamaDialogueEngine } from "./dialogue/llama.ts";
+import { loadPromptSet } from "./dialogue/prompt_files.ts";
 import { DEFAULT_STUB_DATA, StubDialogueEngine } from "./dialogue/stub.ts";
+import { FileDeviceStore, FileLogStore, FileUsageStore } from "./file_store.ts";
 import { HealthMonitor, httpProbe } from "./health.ts";
-import { InputSourceRegistry } from "./input_sources.ts";
 import { OperatorConsole } from "./operator.ts";
 import type { WebSearcher } from "./search/engine.ts";
 import { StubWebSearcher } from "./search/stub.ts";
 import { TavilyWebSearcher } from "./search/tavily.ts";
 import { SearchUsage } from "./search/usage.ts";
 import { Server } from "./server.ts";
-import { ConversationSession } from "./session.ts";
 import type { SpeechRecognizer } from "./stt/engine.ts";
 import { StubSpeechRecognizer } from "./stt/stub.ts";
 import { WhisperSpeechRecognizer } from "./stt/whisper.ts";
@@ -82,8 +91,11 @@ if (availability) {
 
 // 検索。スタブの回数は、本番の回数（data/usage.json）に混ぜないよう別のファイルに数える。
 const usageFile = `${REPO_ROOT}data/${stub ? "stub/" : ""}usage.json`;
-const usage = new SearchUsage({ path: usageFile, log });
-await usage.load();
+const usage = new SearchUsage({
+  store: new FileUsageStore(usageFile, { log }),
+  clock: systemClock,
+  log,
+});
 const searcher: WebSearcher =
   stub || config.search.provider === "stub"
     ? new StubWebSearcher({ usage, maxResults: config.search.maxResults })
@@ -105,9 +117,10 @@ const auth = new DeviceAuth({
   store: new FileDeviceStore(devicesFile),
   pairing: config.pairing,
   consoles: config.inputSources.consoles,
+  clock: systemClock,
+  random: cryptoRandom,
   log,
 });
-await auth.load();
 
 const server = new Server({
   host: config.host,
@@ -125,7 +138,11 @@ const server = new Server({
 });
 // スタブのときは、試しの会話が本番の会話ログ（学習データ）に混ざらないよう、別のディレクトリに書く。
 const logDir = `${REPO_ROOT}logs/${stub ? "stub/" : ""}`;
-const conversationLog = new ConversationLog({ dir: logDir, log });
+const conversationLog = new ConversationLog({
+  store: new FileLogStore(logDir),
+  clock: systemClock,
+  log,
+});
 
 const session = new ConversationSession({
   filter,
@@ -145,7 +162,10 @@ const session = new ConversationSession({
   speakingGraceMs: config.speakingGraceMs,
   questionLoopThreshold: config.dialogue.questionLoopThreshold,
   idleResetMs: config.session.idleResetMs,
-  record: (entry) => void conversationLog.append(entry),
+  clock: systemClock,
+  timers: systemTimers,
+  random: cryptoRandom,
+  record: (entry) => conversationLog.append(entry),
   onHistoryCleared: (reason) => admin.event("reset", reason),
   // v9のできごとにllm_timeoutはないため、サービスの停止として知らせる。
   onLlmTimeout: () =>
@@ -153,7 +173,7 @@ const session = new ConversationSession({
   log,
 });
 // 当日の会話ログの末尾を、表示用の履歴として戻す（LLMに渡す往復は空から始める）。
-session.restoreHistory(await conversationLog.loadRecent(config.historyDisplayTurns));
+session.restoreHistory(conversationLog.loadRecent(config.historyDisplayTurns));
 server.attach(session);
 
 function adminStatus(): AdminStatus {

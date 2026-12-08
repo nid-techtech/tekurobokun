@@ -8,14 +8,16 @@ import {
   parseServerMessage,
   type ServerMessage,
 } from "@tekurobokun/protocol";
-import { DeviceAuth, MemoryDeviceStore } from "./device_auth.ts";
+import { DeviceAuth } from "./core/device_auth.ts";
+import { InputSourceRegistry } from "./core/input_sources.ts";
+import { MemoryDeviceStore, MemoryUsageStore } from "./core/memory.ts";
+import { cryptoRandom, systemClock, systemTimers } from "./core/runtime.ts";
+import { ConversationSession } from "./core/session.ts";
 import { DEFAULT_STUB_DATA, StubDialogueEngine } from "./dialogue/stub.ts";
 import { HealthMonitor } from "./health.ts";
-import { InputSourceRegistry } from "./input_sources.ts";
 import { StubWebSearcher } from "./search/stub.ts";
 import { SearchUsage } from "./search/usage.ts";
 import { CLOSE_PROTOCOL_MISMATCH, CLOSE_REVOKED, Server, WS_PATH } from "./server.ts";
-import { ConversationSession } from "./session.ts";
 import { StubSpeechRecognizer } from "./stt/stub.ts";
 import { encodeWav } from "./tts/engine.ts";
 import { StubTtsEngine } from "./tts/stub.ts";
@@ -42,6 +44,8 @@ const auth = new DeviceAuth({
   store: new MemoryDeviceStore(),
   pairing,
   consoles: ["tablet", "phone"],
+  clock: systemClock,
+  random: cryptoRandom,
 });
 const paired: string[] = [];
 const server = new Server({
@@ -57,30 +61,35 @@ const session = new ConversationSession({
   dialogue: new StubDialogueEngine({ ...DEFAULT_STUB_DATA, delayMs: 50 }),
   tts: new StubTtsEngine({ delayMs: 10 }),
   stt: new StubSpeechRecognizer({ delayMs: 10, utterances: ["mic-text"] }),
-  searcher: new StubWebSearcher({ usage: new SearchUsage({ path: null }) }),
+  searcher: new StubWebSearcher({
+    usage: new SearchUsage({ store: new MemoryUsageStore(), clock: systemClock }),
+  }),
   sources,
   health,
   emit: (m) => server.broadcast(m),
   sendToRobot: (m) => server.sendToRobot(m),
   displayTurns: 50,
   speakingGraceMs: 5000,
+  clock: systemClock,
+  timers: systemTimers,
+  random: cryptoRandom,
 });
 server.attach(session);
 health.onChange(() => session.broadcastStatus());
 
 /** 登録してトークンを得る（DeviceAuthを直接呼ぶ） */
-async function register(role: "robot" | "console", device?: string) {
+function register(role: "robot" | "console", device?: string) {
   const { code } = auth.issueCode();
-  const result = await auth.pair({ role, device, code, origin: "test" });
+  const result = auth.pair({ role, device, code, origin: "test" });
   if (!result.ok) throw new Error(result.reason);
   return { token: result.token, id: result.device.id };
 }
 const tokens = { tablet: "", phone: "", robot: "" };
 
 beforeAll(async () => {
-  tokens.tablet = (await register("console", "tablet")).token;
-  tokens.phone = (await register("console", "phone")).token;
-  tokens.robot = (await register("robot")).token;
+  tokens.tablet = register("console", "tablet").token;
+  tokens.phone = register("console", "phone").token;
+  tokens.robot = register("robot").token;
   server.start();
   await health.checkNow();
 });
@@ -445,7 +454,7 @@ describe("Server", () => {
   });
 
   test("helloの版が食い違えば、protocol_mismatchを送って切断し、会話を受け付けない", async () => {
-    const { token, id } = await register("console", "tablet");
+    const { token, id } = register("console", "tablet");
     for (const protocol of [PROTOCOL_VERSION + 1, undefined]) {
       const c = await connect({
         type: "hello",
@@ -465,7 +474,7 @@ describe("Server", () => {
   });
 
   test("無効化した端末の接続を切り、再接続ではauth_required（revoked）", async () => {
-    const { token, id } = await register("console", "tablet");
+    const { token, id } = register("console", "tablet");
     const c = await connect({
       type: "hello",
       protocol: PROTOCOL_VERSION,
@@ -476,7 +485,7 @@ describe("Server", () => {
     await c.waitFor((m) => m.type === "welcome");
     expect(server.isConnected(id)).toBe(true);
 
-    await auth.revoke(id);
+    auth.revoke(id);
     server.disconnectDevice(id);
     expect(await c.closed).toBe(CLOSE_REVOKED);
     expect(server.isConnected(id)).toBe(false);

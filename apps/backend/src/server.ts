@@ -21,9 +21,9 @@ import {
   type SpeechMessage,
 } from "@tekurobokun/protocol";
 import type { Server as BunServer, ServerWebSocket } from "bun";
-import type { DeviceAuth, DeviceRecord } from "./device_auth.ts";
+import type { DeviceAuth, DeviceRecord } from "./core/device_auth.ts";
+import type { ConversationSession } from "./core/session.ts";
 import type { HealthMonitor } from "./health.ts";
-import type { ConversationSession } from "./session.ts";
 
 export const WS_PATH = "/ws";
 const TOPIC_ALL = "all";
@@ -242,7 +242,8 @@ export class Server {
 
   /** 登録コードをトークンと交換する。成功したら、端末はそのトークンでhelloを送り直す。 */
   private async pair(ws: ServerWebSocket<WsData>, message: PairMessage): Promise<void> {
-    const result = await this.options.auth.pair({
+    // 保存に失敗した例外は、v8と同じく、この非同期の処理の失敗になる。
+    const result = this.options.auth.pair({
       role: message.role,
       device: message.device,
       code: message.code,

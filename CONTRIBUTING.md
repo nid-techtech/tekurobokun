@@ -5,12 +5,15 @@
 ## 開発環境
 
 - **開発機**：Windows 11。コマンドの例はPowerShell 7で書いています
-- **Bun** 1.4系（パッケージ管理・バックエンドの実行・テスト）
+- **Bun** 1.4系（パッケージ管理・テスト・開発用のスクリプト）
+- **Wrangler**（`bun install`で入る。`wrangler dev`で、バックエンドのWorkerとDurable Objectをローカルで動かす。開発機では、Cloudflareのアカウントもログインも要りません）
 - **Rust**（安定版）と、Tauri 2の前提（Microsoft C++ Build Tools、WebView2）。機体アプリ（`apps/robot`）とランチャー（`apps/launcher`）のビルドに使います
 - **Git**
-- 会話を実際のAPIで確かめるときは、後述の「仮のサーバー」（llama-server・`whisper-server`・VOICEVOX ENGINE）
+- モデル・音声認識の比較スクリプトを動かすときは、後述の「開発機の仮のサーバー」（llama-server・`whisper-server`・VOICEVOX ENGINE。Phase 14で置き換えるまで）
 
-本番では、自宅のバックエンドPC（Windows 11、GPUはRX 5700 XT）で、ランチャー（`apps/launcher`）がllama-server・`whisper-server`・VOICEVOX ENGINE・バックエンド・cloudflaredを起動し、機体とタブレット・スマホは名前付きトンネルでつなぎます。手順は「バックエンドPC（本番）」に、展示当日の起動と端末の切り替え方は「展示当日の運用」にあります。
+v9では、バックエンドをCloudflare Workersに移しています（Phase 13〜18）。開発の手順は、このあとの「起動」にあります。「ランチャー」「開発機の仮のサーバー」「バックエンドPC（本番）」「展示当日の運用」は、v8（自宅のバックエンドPC）の手順のままで、それぞれPhase 14・17・18で書き直します。
+
+v8の本番では、自宅のバックエンドPC（Windows 11、GPUはRX 5700 XT）で、ランチャー（`apps/launcher`）がllama-server・`whisper-server`・VOICEVOX ENGINE・バックエンド・cloudflaredを起動し、機体とタブレット・スマホは名前付きトンネルでつなぎました。手順は「バックエンドPC（本番）」に、展示当日の起動と端末の切り替え方は「展示当日の運用」にあります。
 
 ## セットアップ
 
@@ -89,13 +92,12 @@ bun run tauri dev
 **スタブで会話を通す**（開発機だけで、考え中→話し中→待機中を確かめる）
 
 ```powershell
-bun run console:build
-bun run backend:stub     # 別のPowerShellで起動しておく
+bun run backend:dev      # 別のPowerShellで起動しておく（入力ページのビルドも自動で走る）
 cd apps/robot
 bun run tauri dev
 ```
 
-入力ページと機体アプリは、はじめに登録します（「端末の登録」の「開発機での登録」）。入力元の初期値は機体のマイク（`robot`）なので、バックエンドのターミナルで`2`を押して`tablet`に切り替えます。ブラウザで`http://localhost:8787/?device=tablet`を開いて話しかけると、機体アプリが考え中の顔になり、返事を正弦波の音（文字数に応じた長さで、音量が揺れる）で読み上げながら口を動かします。機体アプリがつながっていないときは、入力ページは返事を出したらすぐ待機中に戻ります。
+入力ページと機体アプリは、はじめに登録します（「端末の登録」の「開発機での登録」）。入力元の初期値は機体のマイク（`robot`）なので、`bun run admin source tablet`で`tablet`に切り替えます。ブラウザで`http://localhost:8787/?device=tablet`を開いて話しかけると、機体アプリが考え中の顔になり、返事を正弦波の音（文字数に応じた長さで、音量が揺れる）で読み上げながら口を動かします。機体アプリがつながっていないときは、入力ページは返事を出したらすぐ待機中に戻ります。
 
 **別のPCのバックエンドにつなぐ**：そのバックエンドが出す登録のQRを読ませます。カメラがないときは、`apps/robot/src/config/config.local.json`（Git管理外）に接続先とトークンを書きます（「端末の登録」）。設定はビルドに取り込まれるため、書き換えたら機体アプリを起動し直します（`tauri build`で作ったアプリは、ビルドし直します）。
 
@@ -144,49 +146,54 @@ bun run tauri dev
 - **検出の方式**（`voice.detector`）：`silero`はSilero VAD（`@ricky0123/vad-web`）で、雑音に強い一方、CPUを使います。モデルとWASMはビルドに同梱し、`/vad/`から読みます。`level`は音量（RMS）が`voice.levelThreshold`を超えたかだけを見る軽い方式で、静かな場所向けです。機体のPC（Core m7）での負荷は、タスクマネージャーで見て決めます
 - **区切り**：声が`voice.minSpeechMs`より短ければ捨て、声のあと`voice.silenceMs`の無音で発話の終わりとし、`voice.maxUtteranceMs`を超えたらそこで区切って送ります。語頭が切れないよう、声の始まりより`voice.preSpeechPadMs`前から含めます
 - **半二重**：機体のスピーカーの音を自分で拾わないため、返事を再生している間は聞きません。再生が終わってから`voice.halfDuplexGraceMs`たつまで、聞き始めません。聞くのは、機体が登録済みで、入力元が`robot`、マイクが一時停止でなく、LLM・VOICEVOX・音声認識がすべて応答していて、会話が待機中のときだけです（`apps/robot/src/voice/listenGate.ts`）。声を検出すると`listening`を送り、目が大きくなります（S02h）。`voice`を送ったあと、バックエンドから結果（考え中や待機中）が届くまでは聞きません
-- マイクの一時停止と入力元の切り替えは、バックエンドのターミナルのキー（`m`、数字キー）か管理CLI（`bun run admin mic`・`source`）で行います
+- マイクの一時停止と入力元の切り替えは、管理CLI（`bun run admin mic`・`source`）で行います
 
 ### バックエンドと入力ページ
 
-バックエンド（`apps/backend`）は、入力ページ（`apps/console`）のビルド成果物の配信と、WebSocket（`/ws`）を受け持ちます。入力ページは、バックエンドとWebSocketでつながり、切れたら自動で再接続します。
+バックエンド（`apps/backend`）は、Cloudflare Worker（`src/worker/`）と、会話の状態を持つDurable Object（`RobotHub`、SQLite）です。入力ページ（`apps/console`）のビルド成果物の配信（Workersの静的配信）、WebSocket（`/ws`）、管理用API（`/admin/api/*`・`/admin/events`）を受け持ちます。入力ページは、バックエンドとWebSocketでつながり、切れたら自動で再接続します。会話の中身（`src/core/`）は実行環境に依存せず、`bun test`で確かめます。
 
-**スタブで動かす**（LLMとVOICEVOXなし。開発機だけで会話の流れを確かめられます）
-
-```powershell
-bun run console:build    # 入力ページをビルドする（apps/console/dist）
-bun run backend:stub     # バックエンドをスタブで起動する
-```
-
-ブラウザで`http://localhost:8787/?device=tablet`を開き、登録コードを入れて登録します（「端末の登録」）。ターミナルで`2`を押して入力元を`tablet`にすると、話しかけられます。スタブは、約1.5秒考えてから決まった返事を順に返します。返事の中身は`apps/backend/src/dialogue/stub_replies.json`にあります。
-
-- 発言に「崩れ」を含めると形式の崩れた返事（感情は`neutral`になる）、「落ちて」を含めるとLLMの失敗を再現します
-- 禁止語の差し替えを確かめるため、スタブだけの禁止語「きんしご」を足しています。発言に「きんしご」を含めると入力の差し替え、「言わせて」を含めると禁止語を含む返事の差し替えを再現します
-- バックエンドを起動したターミナルで`l`を押すとLLM、`t`を押すとVOICEVOXが止まった状態になり、もう一度押すと戻ります（入力ページの全面の案内と、機体の眠っている顔を確かめられます）。数字キーなどのほかのキーは「展示当日の運用」の「端末の切り替え」と同じです
-- スタブの会話ログは`logs/stub/`に書きます（本番の会話ログに混ぜないため）
-
-**実際のAPIで動かす**（後述の「仮のサーバー」、または本番のバックエンドPC）
+開発機では、Wrangler（`wrangler dev`）が本番と同じWorkerとDurable Objectをローカルで動かします。音声認識・LLM・声は、いまはスタブだけです（APIキーも、LLM・VOICEVOXのサーバーも要りません。開発機だけで会話の流れを確かめられます）。
 
 ```powershell
-bun run console:build
-bun run backend          # config/backend.*.json の llm・tts の接続先につなぐ
+bun run backend:dev      # wrangler dev。入力ページのビルドも自動で走る（http://localhost:8787）
 ```
 
-人格プロンプトは、2つのファイル`config/persona_self.md`（自己認識の事実）と`config/persona.md`（性格・話し方・調べる判断・質問の頻度）を、この順につないで読みます（「検索と人格プロンプト」）。どちらもなければ、返事の形式の指示だけでLLMに問い合わせ、起動時に警告を出します。返事の形式の指示（`{"say", "emotion", "search"}`のJSONで返す）は`apps/backend/src/dialogue/reply_format.md`にあり、人格プロンプトのあとに付けて渡します。
+- 入力ページ（`apps/console`）のビルドは、`wrangler dev`の起動前に`wrangler.jsonc`の`build`が実行します。`apps/console/src`を書き換えると、ビルドし直して反映します
+- 登録した端末・会話の状態・会話ログは、`apps/backend/.wrangler/state/`（Git管理外）のSQLiteに残ります。まっさらに戻すときは、`wrangler dev`を止めてから、このフォルダを消します（すべての端末が登録し直しになります）
+- 管理用APIのAccessのJWTの確認は、`backend:dev`が`--var 'access:{"enabled":false}'`で外します（後述の「管理用API」）。`wrangler.jsonc`の`vars.access`の初期値は`enabled: true`で、`teamDomain`・`aud`が空のままだと、管理用APIはすべて断ります（本番の値はPhase 18で入れます）
+- 起動のオプションは、`backend:dev`の後ろに足せます（例：`bun run backend:dev --port 8788`）。`wrangler dev --help`で確かめます
+
+ブラウザで`http://localhost:8787/?device=tablet`を開き、登録コードを入れて登録します（「端末の登録」）。そのあと、入力元を`tablet`に切り替えると、話しかけられます。
+
+```powershell
+bun run admin source tablet     # 入力元を入力ページ（tablet）にする。初期値は機体のマイク（robot）
+```
+
+スタブは、約1.5秒考えてから決まった返事を順に返します。返事の中身は`apps/backend/src/dialogue/stub_replies.json`にあります。
+
+- 発言に「崩れ」を含めると、形式の崩れた返事（感情は`neutral`になる）を返します
+- 禁止語の差し替えを確かめるため、スタブのときだけ禁止語「きんしご」を足しています。発言に「きんしご」を含めると入力の差し替え、「言わせて」を含めると禁止語を含む返事の差し替えを再現します
+- 発言に「落ちて」を含めると、LLMの失敗を再現します。LLMが応答なしになり、入力ページの全面の案内と機体の眠っている顔を確かめられます。`healthRetryMs`（初期値5秒）後に自動で戻ります。サービスの状態は、`bun run admin status`の`stt`・`llm`・`tts`・`search`で見ます（定期的な問い合わせはしません。本物の確認に置き換えるのはPhase 14です）
+- 声（`tts`）が休止しているときは、`bun run admin wake`で起こします（スタブは約1.5秒で稼働中に戻ります）
+
+実際のAPIに向けた動かし方（`.dev.vars`、ローカルのVOICEVOXなど）は、Phase 14で足します。
 
 **入力ページを開発する**（変更をすぐ反映する）
 
 ```powershell
-bun run backend:stub     # 別のPowerShellで起動しておく
+bun run backend:dev      # 別のPowerShellで起動しておく
 bun run console:dev      # Viteの開発サーバー（http://localhost:5173/、LANからも開ける）
 ```
 
-開発サーバーは`/ws`をバックエンド（既定は`http://127.0.0.1:8787`）へ中継します。バックエンドのポートを変えたときは、環境変数`BACKEND_URL`で中継先を指定します。疑似ロケールは開発サーバーでだけ使えます（`?locale=pseudo`）。
+開発サーバーは`/ws`をバックエンド（既定は`http://127.0.0.1:8787`）へ中継します。バックエンドのポートを変えたときは、環境変数`BACKEND_URL`で中継先を指定します。疑似ロケールは開発サーバーでだけ使えます（`?locale=pseudo`）。`wrangler dev`のまま確かめるだけなら、`apps/console/src`を書き換えるたびに自動でビルドし直すので、開発サーバーは要りません。
 
-**端末名と入力元**：入力ページは、URLの`?device=`で端末名を名乗ります（省略すると`tablet`）。端末名は`config/backend.*.json`の`inputSources.consoles`にあるものだけ登録できます。入力を受け付けるのは、有効な入力元1つだけです。起動時は`inputSources.active`（初期値は機体のマイクの`robot`）が有効で、バックエンドを起動したターミナルの数字キーで切り替えます（`1`が`robot`、`2`以降が`inputSources.consoles`の順）。スタッフのスマホは`?device=phone`で開きます。入力元が自分でない入力ページには「いまは別の端末で受け付けています」の全面の案内が出ます（入力元が`robot`のときは、入力ページはログの表示専用になり、入力行を隠して「聞いています」などを出します）。
+**端末名と入力元**：入力ページは、URLの`?device=`で端末名を名乗ります（省略すると`tablet`）。端末名は`wrangler.jsonc`の`vars.inputSources.consoles`にあるものだけ登録できます。入力を受け付けるのは、有効な入力元1つだけです。起動した直後は`vars.inputSources.active`（初期値は機体のマイクの`robot`）が有効で、`bun run admin source {名前}`で切り替えます（`robot`か、`inputSources.consoles`の端末名）。マイクの一時停止・再開は`bun run admin mic pause|resume`です。入力元と一時停止の状態はDurable Objectが保存するので、`wrangler dev`を再起動しても残ります。スタッフのスマホは`?device=phone`で開きます。入力元が自分でない入力ページには「いまは別の端末で受け付けています」の全面の案内が出ます（入力元が`robot`のときは、入力ページはログの表示専用になり、入力行を隠して「聞いています」などを出します）。
 
-**全面の案内**：バックエンドにつながらないとき、LLMかVOICEVOXが応答しないときは、入力ページに「テクロボくんにつながっていません」の全面の案内が出て、キーボードが閉じます。つながれば自動で元の表示に戻ります。キーボードが自動で開かない端末では、ログの部分をタップすると開きます。
+**全面の案内**：バックエンドにつながらないとき、LLMか声（VOICEVOX）が応答しないときは、入力ページに「テクロボくんにつながっていません」の全面の案内が出て、キーボードが閉じます。つながれば自動で元の表示に戻ります。キーボードが自動で開かない端末では、ログの部分をタップすると開きます。
 
 **画面の高さ**：入力ページは、キーボードを除いて実際に見えている範囲（`visualViewport`）に画面の高さを合わせ、ブラウザがページをずらした分も打ち消します（`apps/console/src/viewport_fit.ts`）。PWAとして起動していないときは、最初のタップで全画面表示にします（全画面を抜けても、次のタップで戻ります）。
+
+**プロトコルの版**：機体アプリと入力ページは、最初の`hello`で`PROTOCOL_VERSION`（`packages/protocol`の整数）を送ります。バックエンドの版と食い違うと、バックエンドが`protocol_mismatch`を返して切断します（WebSocketのcloseコードは4002）。機体アプリと入力ページは、これを受けると再接続をやめ、「つながっていません」の表示のままになります（入力ページは読み直す、機体アプリは更新して起動し直すと直ります）。プロトコルを変えたら、`PROTOCOL_VERSION`を上げます。
 
 ### 端末の登録
 
@@ -194,42 +201,53 @@ bun run console:dev      # Viteの開発サーバー（http://localhost:5173/、
 
 **仕組み**
 
-- 登録コードは`XXXX-XXXX`の8文字です。読み違えやすい文字（`0`・`O`・`1`・`I`・`L`）を使いません。有効なのは60秒・1回だけで、同時に有効なコードは1つです（新しく出すと、前のコードは使えなくなります）。コードは管理用APIからだけ出せます（本番はランチャー、開発中はバックエンドのターミナルの`p`か管理CLI）
+- 登録コードは`XXXX-XXXX`の8文字です。読み違えやすい文字（`0`・`O`・`1`・`I`・`L`）を使いません。有効なのは60秒・1回だけで、同時に有効なコードは1つです（新しく出すと、前のコードは使えなくなります）。コードは管理用APIからだけ出せます（開発中は管理CLIの`bun run admin pair`）
 - 入力ページはコードを文字で入れます。機体は、QR（中身は`{publicUrl}/pair#XXXX-XXXX`）をカメラで読み、接続先とコードを取り出します
 - 交換で得たトークンは、入力ページは`localStorage`（端末名ごと）、機体はアプリの`localStorage`に保存します。バックエンドは、トークンのSHA-256だけを保存します。入力ページは名乗った端末名、機体は機体として登録したトークンでだけつながります
-- 失敗が続いたら、接続元ごとに受け付けません（初期値：1分に5回で5分）。接続元は、トンネル（cloudflared）が付ける`CF-Connecting-IP`ヘッダー、なければ接続のアドレスです。本番は公開用ポートを`127.0.0.1`で待ち受けるので、ヘッダーを偽って直接つなぐ経路はありません
-- 登録を解除する（トークンを無効にする）と、その端末の接続を切ります。端末はつなぎ直して断られ、登録の画面に戻ります
+- 失敗が続いたら、接続元ごとに受け付けません（初期値：1分に5回で5分）。接続元は、Cloudflareが付ける`CF-Connecting-IP`ヘッダーです。`wrangler dev`では、手元から送ったヘッダーがそのまま通るので、制限の確かめに使えます（本番ではCloudflareが付け直します）
+- 登録を解除する（トークンを無効にする）と、その端末の接続を切ります（WebSocketのcloseコードは4001）。端末はつなぎ直して断られ、登録の画面に戻ります
 
-**data/**：登録済みの端末は`data/devices.json`（Git管理外）にあります。1行が1台で、`id`・役割（`robot`・`console`）・名前・トークンのハッシュ・登録日時・無効にした日時です。無効にした行も残します。書くときは、一時ファイルに書いてから置き換えます。スタブのバックエンドも同じファイルを使います（切り替えるたびに登録し直さなくてよいように）。消すと、すべての端末が登録し直しになります。
+**保存の場所**：登録済みの端末は、Durable Objectの`devices`表（SQLite）にあります。1行が1台で、`id`・役割（`robot`・`console`）・名前・トークンのハッシュ・登録日時・無効にした日時です。無効にした行も残します。開発機では`apps/backend/.wrangler/state/`に入るので、消すと、すべての端末が登録し直しになります。`data/`には、登録の情報は置きません（管理CLIが書き出すQRなどの出力先と、音声認識の比較の録音だけです）。
 
-**管理用API**：バックエンドは、`127.0.0.1:8788`（`admin.port`）で管理用APIを待ち受けます。トンネルには載せません。Hostが`127.0.0.1`・`localhost`でない要求と、Originが手元でない要求は断ります（ブラウザ経由の不正な呼び出しを防ぐため）。
+**管理用API**：入力ページと機体のWebSocket（`/ws`）とは別に、Workerが管理用API（`/admin/api/*`・`/admin/events`）を受け付けます。本番はCloudflare Accessで守ります（Accessを通ったJWTのヘッダー`Cf-Access-Jwt-Assertion`をWorkerが確かめます）。Originが別のホストの要求は、Accessの確認を外した開発機でも断ります（ブラウザ経由の不正な呼び出しを防ぐため）。
 
-| 呼び出し                     | 内容                                                             |
-| ---------------------------- | ---------------------------------------------------------------- |
-| `GET /admin/status`          | 状態（会話の状態、入力元、接続・応答の有無、登録済みの端末など） |
-| `POST /admin/pairing-codes`  | 登録コードを出す（`code`・`expiresAt`・`qr`）                    |
-| `DELETE /admin/devices/{id}` | 登録を解除し、その端末の接続を切る                               |
-| `WS /admin/events`           | 状態と、できごと（`paired`・`unpaired`など）を流す               |
+| 呼び出し                         | 内容                                                                                           |
+| -------------------------------- | ---------------------------------------------------------------------------------------------- |
+| `GET /admin/api/status`          | 状態（会話の状態、入力元、接続・応答の有無、登録済みの端末、今月の使用量、会話ログの行数など） |
+| `POST /admin/api/pairing-codes`  | 登録コードを出す（`code`・`expiresAt`・`qr`）                                                  |
+| `DELETE /admin/api/devices/{id}` | 登録を解除し、その端末の接続を切る                                                             |
+| `PUT /admin/api/input-source`    | 入力元を切り替える                                                                             |
+| `PUT /admin/api/mic`             | 機体のマイクを一時停止・再開する                                                               |
+| `PUT /admin/api/gesture`         | 身振りを止める・戻す                                                                           |
+| `POST /admin/api/reset`          | LLMに渡す会話の履歴を消す（入力ページに区切りの行が出る）                                      |
+| `POST /admin/api/tts/wake`       | 声（tts）を起こす                                                                              |
+| `GET /admin/api/logs.jsonl`      | 会話ログをJSON Linesで書き出す（`?from=YYYY-MM-DD&to=YYYY-MM-DD`で絞る）                       |
+| `WS /admin/events`               | 状態と、できごと（`paired`・`unpaired`・`robot_connected`・`service_down`など）を流す          |
 
-**開発用の管理CLI**：バックエンドを起動しておき、別のPowerShellで使います。
+**Accessの確認を外す設定**：`wrangler dev`では、`bun run backend:dev`が`--var 'access:{"enabled":false}'`を付けて、Accessの確認を外します。`wrangler dev`を直接実行するときは、同じ`--var`を付けます。確認を有効にして試すときは、`wrangler.jsonc`の`vars.access`に`teamDomain`（`https://{チーム名}.cloudflareaccess.com`）と`aud`（AccessのアプリのAUDタグ）を入れ、`enabled`を`true`にします。JWTがないと401、正しくないと403、`teamDomain`・`aud`が空のままだと500で、すべて断ります。
+
+**開発用の管理CLI**：`wrangler dev`を起動しておき、別のPowerShellで使います。接続先は環境変数`TEKUROBO_ADMIN_URL`（既定`http://127.0.0.1:8787`）です。Accessで守った本番に向けるときは、AccessのサービストークンをTEKUROBO_ACCESS_CLIENT_ID・TEKUROBO_ACCESS_CLIENT_SECRETで渡します（`CF-Access-Client-Id`・`CF-Access-Client-Secret`のヘッダーにして送ります）。
 
 ```powershell
-bun run admin status                     # 状態
+bun run admin status                     # 状態（サービス・使用量・会話ログの行数・公開URLなど）
 bun run admin pair                       # 登録コードを出し、QRをdata/pairing_qr.svgに書き出す（--out で場所を変える）
 bun run admin exchange                   # コードを出して、機体としてトークンに交換する（コードを渡すとそれを使う）
 bun run admin exchange --role console --device phone   # 入力ページの端末としてトークンに交換する
 bun run admin devices                    # 登録済みの端末（idと接続中かどうか）
 bun run admin revoke {id}                # 登録を解除する
+bun run admin source {robot|tablet|phone}   # 入力元を切り替える
+bun run admin mic pause                  # 機体のマイクを一時停止する（resumeで再開）
+bun run admin gesture off                # 身振りを止める（onで戻す）
 bun run admin reset                      # LLMに渡す会話の履歴を消す（入力ページに区切りの行が出る）
+bun run admin wake                       # 声（tts）を起こす
+bun run admin logs --from 2026-12-01 --to 2026-12-08   # 会話ログをJSON Linesで書き出す（--out、既定 data/logs_export.jsonl）
 ```
-
-バックエンドを起動したターミナルで`p`を押しても、登録コードとQRの中身を出せます。
 
 **開発機での登録**
 
-1. `bun run console:build`のあと、`bun run backend:stub`（または`bun run backend`）を起動します
-2. **入力ページ**：ブラウザで`http://localhost:8787/?device=tablet`を開くと、「この端末は登録されていません」と登録コードの入力行が出ます。ターミナルで`p`を押し（または`bun run admin pair`）、出たコードを60秒以内に入れて［登録］を押します。小文字・ハイフンなしでも受け付けます。登録できると、入力ページの表示に戻ります。失敗したときは入力が消えるので、新しいコードを出して入れ直します
-3. **機体アプリ（カメラがある）**：`apps/robot`で`bun run tauri dev`を起動すると、カメラの登録の画面になります。`bun run admin pair`で書き出した`data/pairing_qr.svg`をブラウザで開き、画面のQRをカメラに見せます。QRの接続先は`publicUrl`なので、同じPCなら初期値（`http://localhost:8787`）のままでかまいません
+1. `bun run backend:dev`を起動します
+2. **入力ページ**：ブラウザで`http://localhost:8787/?device=tablet`を開くと、「この端末は登録されていません」と登録コードの入力行が出ます。`bun run admin pair`で出たコードを60秒以内に入れて［登録］を押します。小文字・ハイフンなしでも受け付けます。登録できると、入力ページの表示に戻ります。失敗したときは入力が消えるので、新しいコードを出して入れ直します
+3. **機体アプリ（カメラがある）**：`apps/robot`で`bun run tauri dev`を起動すると、カメラの登録の画面になります。`bun run admin pair`で書き出した`data/pairing_qr.svg`をブラウザで開き、画面のQRをカメラに見せます。QRの接続先は`vars.publicUrl`なので、同じPCなら初期値（`http://localhost:8787`）のままでかまいません
 4. **機体アプリ（カメラがない）**：`bun run admin exchange`を実行し、出た内容を`apps/robot/src/config/config.local.json`に書いて、機体アプリを起動し直します。開発用の`backend.url`・`backend.token`は、QRで登録して保存したものより優先します（QRでの登録を試すときは、この2つを消します）
 
 ```json
@@ -240,92 +258,75 @@ bun run admin reset                      # LLMに渡す会話の履歴を消す�
 
 5. **登録の解除を確かめる**：`bun run admin devices`で`id`を調べ、`bun run admin revoke {id}`を実行します。その端末は登録の画面（入力ページは登録コードの入力、機体はカメラ）に戻ります
 
-**LANの別の端末から試す**：`config/backend.local.json`に、`host`を`0.0.0.0`、`publicUrl`を`http://{開発機のLANのIP}:8787`と書きます（QRの中身の接続先が、ほかの端末から届くURLになるように）。管理用APIは、`host`に関係なく`127.0.0.1`だけで待ち受けます。
+**LANの別の端末から（機体・入力ページ）つなぐ**：`wrangler dev`をLANに公開し、QRの中身の接続先が、ほかの端末から届くURLになるように`publicUrl`を変えます。`{IP}`は開発機のLANのIPアドレスです（PowerShellで`ipconfig`の「IPv4 アドレス」）。
 
-```json
-{
-  "host": "0.0.0.0",
-  "publicUrl": "http://192.168.0.10:8787"
-}
+```powershell
+bun run backend:dev --ip 0.0.0.0 --var publicUrl:http://{IP}:8787
 ```
+
+- 管理用API（`/admin/api/*`）も同じポートで待ち受けるため、LANの端末からも呼べます。開発機のWindowsのファイアウォールで、ポート8787の受信をプライベートネットワークに許可してください（初めて`wrangler dev`を起動したときに出る確認で許可してもかまいません）。LANを使うあいだだけにして、使い終わったら閉じます
+- 毎回`--var`を書かずに済ませるときは、`apps/backend/.dev.vars`（Git管理外）に`publicUrl=http://{IP}:8787`と書きます。`.dev.vars`は、`wrangler.jsonc`の`vars`を上書きします（秘密の値も、ここに書きます）。`--var`の値と`.dev.vars`の値は、文字列として届きます。オブジェクトの項目（`pairing`など）は、JSONの文字列で書きます
+- 管理CLIは、同じ開発機から`http://127.0.0.1:8787`で呼びます。ほかのPCから呼ぶときは、`TEKUROBO_ADMIN_URL`で向け先を変えます
+- 機体アプリは、`vars.publicUrl`が入ったQRを読むか、`apps/robot/src/config/config.local.json`の`backend.url`（`ws://{IP}:8787/ws`）に書きます
 
 ### タブレットへのインストール
 
-展示用のタブレット（Android版のEdge）には、入力ページをPWAとしてインストールし、アドレスバーを出さない全画面で起動します。本番は、HTTPSの公開ホスト名で配信するため、flagsは要りません（「本番の形にする」の「PWAを入れ直す」）。ここからは、開発機のバックエンドにLANでつなぐとき（HTTP）の手順です。PWAのインストールはHTTPSが条件ですが、LANの入力ページはHTTP（`http://{IP}:8787`）なので、Edgeのflagsで、そのオリジンを安全なオリジンとして扱わせます。flagsはその端末のEdge全体に効くため、展示用のタブレットにだけ設定します。
+展示用のタブレット（Android版のEdge）には、入力ページをPWAとしてインストールし、アドレスバーを出さない全画面で起動します。本番は、HTTPSの公開ホスト名で配信するため、flagsは要りません（Phase 18で手順を足します）。ここからは、開発機の`wrangler dev`にLANでつなぐとき（HTTP）の手順です。PWAのインストールはHTTPSが条件ですが、LANの入力ページはHTTP（`http://{IP}:8787`）なので、Edgeのflagsで、そのオリジンを安全なオリジンとして扱わせます。flagsはその端末のEdge全体に効くため、展示用のタブレットにだけ設定します。
 
-1. バックエンドを起動しておき（`bun run console:build`のあと`bun run backend`、または`bun run backend:stub`）、そのPCのLANのIPアドレスを調べます（PowerShellで`ipconfig`の「IPv4 アドレス」）。タブレットのEdgeで`http://{IP}:8787/?device=tablet`が開けることを確かめます
+1. 「LANの別の端末から（機体・入力ページ）つなぐ」の形で`wrangler dev`を起動しておき、`http://{IP}:8787/?device=tablet`がタブレットのEdgeで開けることを確かめます
 2. タブレットのEdgeのアドレスバーに`edge://flags`と入力し、`Insecure origins treated as secure`（`#unsafely-treat-insecure-origin-as-secure`）を探します
 3. テキスト欄に、バックエンドのオリジンを入れます：`http://{IP}:8787`（スキーム・IP・ポートまで。パスと`?device=`は付けない。複数あるときはカンマ区切り）。項目を`Enabled`にし、下に出る再起動のボタンでEdgeを再起動します
 4. `http://{IP}:8787/?device=tablet`を開き直し、Edgeのメニュー（`…`）から、アプリとしてインストールする項目（「ホーム画面に追加」など）を選びます。インストールされると、ホーム画面にtekurobokunのアイコンが増えます
 5. ホーム画面のアイコンから起動し、アドレスバーが出ないこと、横向きになること、状態行と入力行がキーボードに隠れないことを確かめます
 
 - インストールしたPWAは、マニフェストの`start_url`（`/?device=tablet`）で起動します。スタッフのスマホは、インストールせずにブラウザで`?device=phone`を開いて使います
-- **オリジンが変わったら、やり直します**。仮のサーバー（開発機）から本番（バックエンドPC）に移ったとき、IPアドレスやポートが変わったときは、古いアプリをアンインストールし、手順2〜4をやり直します（flagsのオリジンを書き換え、インストールし直す）。PWAは、インストールしたときのオリジンにしかつながりません。会場では、バックエンドPCのIPアドレスをルーターの設定で固定しておくと、やり直しを避けられます
+- **オリジンが変わったら、やり直します**。開発機から本番に移ったとき、IPアドレスやポートが変わったときは、古いアプリをアンインストールし、手順2〜4をやり直します（flagsのオリジンを書き換え、インストールし直す）。PWAは、インストールしたときのオリジンにしかつながりません
 - Android版のEdgeでも、flagsの項目はChromeと同じです（2026年11月に展示用のタブレットで確認）。インストールしたPWAは全画面で起動します。起動の直後はステータスバーが透けて見えますが、少しすると隠れます
 
-**キーボードとのずれの調節**：キーボードを出したときに、入力行の下がキーボードの上端の帯などに隠れる場合は、`config/backend.local.json`の`console.bottomInsetPx`で、画面の下に空ける余白（px）を足します。設定はバックエンドの起動時に読むので、書き換えたらバックエンドを再起動します。入力ページは自動で再接続し、新しい値を反映します（アプリを開き直す必要はありません）。
+**キーボードとのずれの調節**：キーボードを出したときに、入力行の下がキーボードの上端の帯などに隠れる場合は、`wrangler.jsonc`の`vars.console.bottomInsetPx`で、画面の下に空ける余白（px）を足します。`wrangler dev`は`wrangler.jsonc`の変更で再起動します。入力ページは自動で再接続し、新しい値を反映します（アプリを開き直す必要はありません）。マシンごとに変えるときは、`.dev.vars`に`console={"bottomInsetPx":24}`のようにJSONで書きます（`console`の項目は、そのオブジェクトごと置き換わるので、ほかの項目も書きます）。
 
-```json
-{
-  "console": { "bottomInsetPx": 24 }
-}
+```jsonc
+"console": { "autosendMs": 3000, "fontSizePx": 18, "bottomInsetPx": 24, "prompt": { "user": "user", "host": "nid-techtech", "dir": "~/makers" } }
 ```
 
-### 設定ファイル
+### 設定
 
-設定は`config/backend.default.json`（Gitで管理）にあり、同じフォルダに`config/backend.local.json`（Git管理外）を置くと、書いた項目だけを上書きします。オブジェクトは項目ごとに、配列と値はまるごと置き換えます。
+Workerの設定は、`apps/backend/wrangler.jsonc`の`vars`（秘密でない値。Gitで管理）にあります。開発機だけで変えるときは、`wrangler dev`の`--var 名前:値`か、`apps/backend/.dev.vars`（Git管理外）に`名前=値`で書きます。どちらも、`vars`の同じ名前を丸ごと置き換えます（オブジェクトを部分的に上書きする仕組みはありません。`--var`・`.dev.vars`では、オブジェクトの値はJSONの文字列で渡します）。値の形が正しくないと、起動時（最初の要求）に、どの項目かを示すエラーを出します（`src/worker/vars.ts`）。秘密の値（Phase 14の`ANTHROPIC_API_KEY`）は、`vars`には書かず、`.dev.vars`（本番は`wrangler secret put`）に置きます。
 
-```json
-{
-  "llm": { "baseUrl": "http://192.168.0.10:8080", "activeAlias": "sub" }
-}
-```
+| 項目                                               | 内容                                                                                                 | 初期値                             |
+| -------------------------------------------------- | ---------------------------------------------------------------------------------------------------- | ---------------------------------- |
+| `publicUrl`                                        | 登録のQRに入れる公開URL。LANから試すときは`http://{LANのIP}:8787`                                    | `http://localhost:8787`            |
+| `inputSources.consoles`                            | 入力ページの端末名（`bun run admin source`で切り替えられる）                                         | `["tablet", "phone"]`              |
+| `inputSources.active`                              | 初めて起動したときの入力元（`robot`か、`inputSources.consoles`の端末名）。以後は、保存した状態を使う | `robot`                            |
+| `pairing.codeTtlMs`                                | 登録コードの有効時間                                                                                 | `60000`                            |
+| `pairing.maxFailures`・`failureWindowMs`・`lockMs` | 接続元ごとに、`failureWindowMs`の間に`maxFailures`回失敗したら`lockMs`の間受け付けない               | `5`・`60000`・`300000`             |
+| `stt.provider`・`llm.provider`・`tts.provider`     | 音声認識・LLM・声の実装。いまは`stub`だけ（Phase 14で、実際のサービスを足す）                        | `stub`                             |
+| `dialogue.questionLoopThreshold`                   | 直近の返事がこの回数続けて質問で終わったら、次の返事に「質問で終わらない」指示を足す                 | `2`                                |
+| `session.idleResetMs`                              | だれも話さない時間がこれを超えたら、LLMに渡す履歴を消す（入力ページには区切りの行が出る）            | `90000`                            |
+| `retention.days`                                   | 会話ログを残す日数。これより古い行は、1日1回（alarm）消す                                            | `90`                               |
+| `console.autosendMs`                               | 入力が止まってから自動で送るまでの時間（`0`で自動送信しない）                                        | `3000`                             |
+| `console.fontSizePx`                               | 入力ページの文字の大きさ                                                                             | `18`                               |
+| `console.bottomInsetPx`                            | 入力ページの下に空ける余白（キーボードとのずれの調節。前述）                                         | `0`                                |
+| `console.prompt`                                   | プロンプトの表示（`user`・`host`・`dir`。ディレクトリ名はイベントごとに変える）                      | `user`・`nid-techtech`・`~/makers` |
+| `speakingGraceMs`                                  | 話し中のタイムアウトの余裕（送った音声の長さの合計に足す）                                           | `5000`                             |
+| `healthRetryMs`                                    | 失敗で応答なしにしたサービスを、元に戻すまでの時間（Phase 14の健康状態の確認で置き換える）           | `5000`                             |
+| `historyDisplayTurns`                              | 入力ページに送る表示用の履歴の件数                                                                   | `50`                               |
+| `access.enabled`・`teamDomain`・`aud`              | 管理用APIのAccessのJWTの確認（前述）。`wrangler dev`では`backend:dev`が`enabled`を外す               | `true`・空・空                     |
 
-| 項目                                               | 内容                                                                                                                   | 初期値                                          |
-| -------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------- |
-| `host`                                             | 公開用ポートの待ち受け先。本番は`127.0.0.1`（トンネルだけが届く）。LANから試すときは`0.0.0.0`                          | `127.0.0.1`                                     |
-| `port`                                             | 公開用ポート（入力ページとWebSocket）                                                                                  | `8787`                                          |
-| `publicUrl`                                        | 登録のQRに入れる公開URL。LANから試すときは`http://{LANのIP}:8787`                                                      | `http://localhost:8787`                         |
-| `admin.port`                                       | 管理用API（`127.0.0.1`だけで待ち受ける）                                                                               | `8788`                                          |
-| `llm.baseUrl`                                      | llama-serverの接続先（OpenAI互換API）                                                                                  | `http://127.0.0.1:8080`                         |
-| `llm.models.{main,sub}`                            | 正・副のモデル名（llama-serverの`--alias`）と、生成の上限トークン数（`maxTokens`）・温度                               | `qwen3-8b`・`qwen3-4b`、`256`・`0.7`            |
-| `llm.activeAlias`                                  | 起動時に使うモデルの別名（`main`・`sub`）                                                                              | `main`                                          |
-| `llm.contextTurns`                                 | LLMに渡す直近の往復数                                                                                                  | `4`                                             |
-| `llm.jsonSchema`                                   | JSONスキーマ制約（`response_format`）を使うか                                                                          | `true`                                          |
-| `llm.timeoutMs`                                    | LLMの応答を待つ上限                                                                                                    | `60000`                                         |
-| `tts.baseUrl`・`tts.speaker`                       | VOICEVOX ENGINEの接続先と話者（スタイルのid）                                                                          | `http://127.0.0.1:50021`・`1`                   |
-| `inputSources.consoles`                            | 入力ページの端末名（順番は、入力元を切り替える数字キーの`2`以降の順）                                                  | `["tablet", "phone"]`                           |
-| `inputSources.active`                              | 起動時の入力元（`robot`か、`inputSources.consoles`の端末名）                                                           | `robot`                                         |
-| `pairing.codeTtlMs`                                | 登録コードの有効時間                                                                                                   | `60000`                                         |
-| `pairing.maxFailures`・`failureWindowMs`・`lockMs` | 接続元ごとに、`failureWindowMs`の間に`maxFailures`回失敗したら`lockMs`の間受け付けない                                 | `5`・`60000`・`300000`                          |
-| `stt.provider`                                     | 音声認識の実装（`whisper`・`stub`）。スタブは`--stub`で選ばれる                                                        | `whisper`                                       |
-| `stt.timeoutMs`                                    | 音声認識の応答を待つ上限                                                                                               | `10000`                                         |
-| `stt.whisper.url`・`language`                      | `whisper-server`の接続先（`/inference`と`/health`）と、話す言語（翻訳はしない）                                        | `http://127.0.0.1:8081`・`ja`                   |
-| `stt.whisper.hallucinations`                       | 結果の全体がこのどれかと一致したら、空の発話として捨てる決まり文句（「音声認識」の節）                                 | 「ご視聴ありがとうございました」など            |
-| `stt.whisper.logprobThreshold`                     | すべての区切りで認識の確からしさ（`avg_logprob`）がこれを下回ったら、空の発話として捨てる（0以下）                     | `-0.3`                                          |
-| `stt.bench`                                        | 音声認識の比較の設定（実行ファイル・モデルのフォルダ・モデルの一覧・VADのモデル`vadModel`。「音声認識の比較」）        | モデル3つ（パスは空）、`ggml-silero-v6.2.0.bin` |
-| `search.{provider,apiKey,maxResults,timeoutMs}`    | 検索の実装（`tavily`・`stub`）、TavilyのAPIキー、1回の検索で取る結果の件数、検索を待つ上限（「検索と人格プロンプト」） | `tavily`・空・`3`・`8000`                       |
-| `dialogue.questionLoopThreshold`                   | 直近の返事がこの回数続けて質問で終わったら、次の返事に「質問で終わらない」指示を足す                                   | `2`                                             |
-| `session.idleResetMs`                              | だれも話さない時間がこれを超えたら、LLMに渡す履歴を消す（入力ページには区切りの行が出る）                              | `90000`                                         |
-| `console.autosendMs`                               | 入力が止まってから自動で送るまでの時間（`0`で自動送信しない）                                                          | `3000`                                          |
-| `console.fontSizePx`                               | 入力ページの文字の大きさ                                                                                               | `18`                                            |
-| `console.bottomInsetPx`                            | 入力ページの下に空ける余白（キーボードとのずれの調節。前述）                                                           | `0`                                             |
-| `console.prompt`                                   | プロンプトの表示（`user`・`host`・`dir`。ディレクトリ名はイベントごとに変える）                                        | `user`・`nid-techtech`・`~/makers`              |
-| `speakingGraceMs`                                  | 話し中のタイムアウトの余裕（送った音声の長さの合計に足す）                                                             | `5000`                                          |
-| `healthIntervalMs`                                 | llama-serverとVOICEVOXへの問い合わせの間隔                                                                             | `5000`                                          |
-| `historyDisplayTurns`                              | 入力ページに送る表示用の履歴の件数                                                                                     | `50`                                            |
-
-バックエンドは、`llm.baseUrl`の`/health`と`tts.baseUrl`の`/version`に定期的に問い合わせます。LLMかVOICEVOXが応答しない間は、発言を受け付けません（入力ページは全面の案内、機体は眠っている顔）。応答が戻れば、自動で受け付けに戻ります。機体アプリがつながっていない間は、音声を作らず、返事を出したらすぐ待機中に戻ります。
+バックエンドは、サービス（音声認識・LLM・声・検索）が失敗したら、そのサービスを「応答なし」にします。応答なしの間は、発言を受け付けません（入力ページは全面の案内、機体は眠っている顔）。`healthRetryMs`がたつと、自動で受け付けに戻ります。機体アプリがつながっていない間は、音声を作らず、返事を出したらすぐ待機中に戻ります。
 
 返事は文（句点・感嘆符・疑問符・改行）ごとに音声にして機体アプリへ送り、1文目の再生中に2文目を合成します。機体アプリが最後の文の再生終了を知らせると待機中に戻ります。届かないときは、送った音声の長さの合計に`speakingGraceMs`を足した時間で待機中に戻ります。話し中に機体アプリが切断したときは、すぐ待機中に戻ります。
+
+Durable Objectは、使われないと休止します。入力元・マイクの状態・会話の履歴・登録コードと失敗の記録・身振りの停止は、SQLiteの`state`表に保存して、休止から戻ったときに復元します（予定された`setTimeout`が残っている間は休止しません）。
 
 ### 禁止語と会話ログ
 
 **禁止語**：入力と返事の両方を禁止語リストで検査し、当たったら定型の返事に差し替えます。入力が当たったときは、LLMに渡しません（その後の会話でも渡しません）。照合は、全角・半角、大文字・小文字、空白の違いを無視した部分一致です。カタカナとひらがなは区別します（「イク」が「いくつ」に当たらないように）。
 
-- `config/filter.default.json`（Gitで管理）は、禁止語なしと仮の定型の返事だけです
+- `config/filter.default.json`（Gitで管理）は、禁止語なしと仮の定型の返事だけです。Workerに同梱されます
 - 本番の禁止語リストと定型の返事は`config/filter.local.json`（Git管理外）にあります。[MosasoM/inappropriate-words-ja](https://github.com/MosasoM/inappropriate-words-ja)（MIT License）の性的・攻撃的な語をもとに、普通の会話に当たる語（「カス」→カスタム、「インポ」→インポート など）を除いて作りました。出典は同じファイルの`_source`にあります。除いた語と理由は`roadmap/development/261114070342_change_filter_words.md`にあります
-- 語を足すときは、短い語ほど普通の文の一部に当たりやすいことに気をつけてください。書き換えたらバックエンドを再起動します
+- **`filter.local.json`は、いまのWorkerには取り込まれません**（同梱されるのは`filter.default.json`だけ）。`*.default.*`と`*.local.*`を合わせてWorkerに同梱する生成スクリプト（`scripts/gen_backend_config.ts`）は、Phase 14で作ります。それまでは、本番の禁止語リストを使うのは比較スクリプトだけです
+- 語を足すときは、短い語ほど普通の文の一部に当たりやすいことに気をつけてください
 
 ```json
 {
@@ -336,44 +337,36 @@ bun run admin reset                      # LLMに渡す会話の履歴を消す�
 }
 ```
 
-**会話ログ**：1回の発言につき1行のJSONを、`logs/{日付}.jsonl`（日付はJST）に追記します。項目は、日時、入力元の端末、発言、考えた時間、LLMの生の出力、採用した返事と感情、禁止語での差し替え（`none`・`input`・`output`）、エラー（LLMが応答しなかったときの`llm_unavailable`）です。受け付けなかった発言（考え中・話し中の発言、有効でない端末からの発言）は残しません。バックエンドを起動すると、当日のファイルの末尾から`historyDisplayTurns`件を、入力ページの表示用に読み込みます（LLMに渡す往復には使いません）。
+**会話ログ**：1回の発言につき1行のJSONを、Durable Objectの`logs`表（SQLite）に追記します。項目は、日時、入力元の端末、発言、考えた時間、LLMの生の出力、採用した返事と感情、禁止語での差し替え（`none`・`input`・`output`）、エラー（LLMが応答しなかったときの`llm_unavailable`）などです。受け付けなかった発言（考え中・話し中の発言、有効でない端末からの発言）は残しません。会話の履歴を消した（リセットや無言の時間）ときは、区切りの行を残します。起動すると、最近の`historyDisplayTurns`件を、入力ページの表示用に読み込みます。
+
+- 書き出し：`bun run admin logs [--from YYYY-MM-DD] [--to YYYY-MM-DD] [--out FILE]`（日付はJST。両端を含みます）。既定の出力先は`data/logs_export.jsonl`です
+- 保存の期間：`retention.days`（既定90日）より古い行は、1日1回、自動で消します。開発機では、`wrangler dev`が動いている間だけ、時刻が来たときに消します
+- 会話ログの行数は、`bun run admin status`の`logs=`に出ます
 
 ### 検索と人格プロンプト
 
-**検索の設定**：来場者の質問にWebで調べて答える機能は、[Tavily](https://www.tavily.com/)のREST API（`POST https://api.tavily.com/search`、`search_depth: basic`）を使います。
+**検索**：いまのWorkerは、検索もスタブだけです（決まった抜粋を返します。検索語に「しっぱい」を入れると失敗、「つかいきり」を入れると無料枠の使い切りを再現します）。実際の検索は、Phase 14でClaudeのWeb検索に置き換えます。v8のTavilyの実装（`apps/backend/src/search/tavily.ts`）は、モデルの比較スクリプトの`--search tavily`だけが使います。
 
-1. Tavilyに登録して、APIキーを取ります
-2. `config/backend.local.json`（Git管理外）に書きます。キーは`config/backend.default.json`（Gitで管理）に書かないでください
-3. バックエンドを再起動します
+- Tavilyで比較するときは、[Tavily](https://www.tavily.com/)でAPIキーを取り、`config/bench.local.json`（Git管理外）の`services.search.apiKey`に書きます。キーは`config/bench.default.json`（Gitで管理）に書かないでください
+- `services.search.maxResults`は、1回の検索で取る結果の件数（結果は1件300文字に切ってLLMに渡す）、`timeoutMs`は検索を待つ上限です。超えたら検索の失敗として扱い、「調べられなかった」と答えます（`search_failed.md`）
+- 無料枠は月1,000クレジットです。超えると検索は止まり（課金はされません。2026年11月に確かめました）、使い切りの理由で失敗します。1回の検索は、`basic`で1クレジットです。比較スクリプトの検索の回数は、1回の実行の中だけで数えます（ファイルには保存しません）
 
-```json
-{
-  "search": { "apiKey": "tvly-...", "maxResults": 3, "timeoutMs": 8000 }
-}
-```
-
-- `maxResults`は、1回の検索で取る結果の件数です。結果は、1件300文字に切ってLLMに渡します。多いほど答えは詳しくなりますが、2回目のLLMの入力が増えて、返事が遅くなります
-- `timeoutMs`を超えたら検索の失敗として扱い、「調べられなかった」と答えます（`search_failed.md`）
-- APIキーが空のまま起動すると、警告を出し、検索は毎回失敗します。LLMもTavilyもなしで試すときは、`bun run backend:stub`か、`search.provider`を`stub`にします（スタブは決まった抜粋を返します。検索語に「しっぱい」を入れると失敗、「つかいきり」を入れると無料枠の使い切りを再現します）
-- 無料枠は月1,000クレジットです。超えると検索は止まり（課金はされません。2026年11月に確かめました）、使い切りの理由で失敗して、「調べられなかった」と答えます。会話は続きます。1回の検索は、`basic`で1クレジットです
-
-**今月の検索回数の確かめ方**：次のどれでも確かめられます（月はJSTで、月が変わると0に戻ります）。
+**今月の検索回数の確かめ方**：Workerの検索の回数と、LLMのトークン数は、Durable Objectの`usage`表（SQLite）に月ごとに数えます（月はJSTで、月が変わると0に戻ります）。
 
 ```powershell
-bun run admin status            # search=12 (2026-11) の形で出る
-Get-Content data\usage.json     # {"month": "2026-11", "searchCount": 12}
+bun run admin status            # usage(2026-12) search=12 tokens=… の形で出る
 ```
 
-バックエンドの起動時のログにも、今月の回数が出ます。回数は、Tavilyが断った応答（401・429・432〜434）を除いて、送った要求を数えます。時間切れと5xxは、多めの側に数えます。正確なクレジットの残りは、Tavilyの管理画面で確かめてください。スタブの回数は`data/stub/usage.json`に分かれます。
+正確なクレジットの残りは、各サービスの管理画面で確かめてください。
 
-**人格プロンプトの2つのファイル**：どちらも、バックエンドの起動時に読みます。書き換えたら、バックエンドを再起動します（比較スクリプトは、流すたびに読みます）。
+**人格プロンプトの2つのファイル**：Workerのスタブは、人格プロンプトを使いません。Workerに同梱して使うのは、Phase 14です（`*.default.*`と`*.local.*`を合わせて同梱する生成スクリプトも、そのときに作ります）。いまは、比較スクリプトが、流すたびに読みます。
 
 | ファイル                 | 書くこと                                                                                   |
 | ------------------------ | ------------------------------------------------------------------------------------------ |
 | `config/persona_self.md` | 自己認識の事実（名前、所属、体のつくり、今日はできないこと、言わないこと）。先頭に置かれる |
 | `config/persona.md`      | 性格、話し方の決まり、調べるかどうかの判断、質問の頻度の方針、会話の例                     |
 
-- `persona_self.md`が、見出しだけのとき（雛形のまま）は、ないものとして扱い、起動時に知らせます。事実を書かないと、モデルが体や所属を作り話で答えます
+- `persona_self.md`が、見出しだけのとき（雛形のまま）は、ないものとして扱い、読み込むときに知らせます。事実を書かないと、モデルが体や所属を作り話で答えます
 - 2つのファイルの内容は、食い違わないようにします。たとえば、走行や人の見え方が、`persona_self.md`と`persona.md`で違うと、モデルはどちらかに引かれて答えます
 - 返事の形式（`reply_format.md`）、検索結果を使うときの指示（`search_results.md`）、検索できなかったときの指示（`search_failed.md`）、質問のループを防ぐ指示（`anti_loop.md`）は、`apps/backend/src/dialogue/`にあります。人格プロンプトのあとに、状況に応じて付けて渡します
 - 直したら、「モデルの比較」で、検索の判断（検索すべき・すべきでない）と、台本での質問の頻度を確かめます
@@ -394,7 +387,7 @@ bun run bench -- --no-model-check                # 読み込み中のモデル�
 - **質問の区分**：`general`（ふつうの質問）、`search`（検索の判断。検索すべき質問と、検索すべきでない質問）、`self`（自己認識を問う質問）、`scripts`（複数ターンの台本）。質問・台本・質問の型の判定は`config/bench.default.json`にあり、`config/bench.local.json`で上書きできます（配列はまるごと置き換わります）
 - **検索の判断**：1回目の返事の`search`が、検索すべき質問で出たか、検索すべきでない質問で出なかったかを数えます
 - **台本**：設定の往復数（`contextTurns`）で履歴を渡し、質問のループを防ぐ指示も、バックエンドと同じ条件で足します。要約に、質問で終わった割合と、同じ型の質問が続いた回数を出します。検索語が出たときの2回目は、`--search`で選びます：`none`（既定。検索の失敗として問い合わせる）、`stub`（決まった抜粋）、`tavily`（実際に検索する。今月の回数に数える。台本1回で数回使います）
-- **接続先**：`baseUrl`・`model`のほか、`jsonSchema`・`maxTokens`・`temperature`・`contextTurns`を変えられます（書かない項目は`config/backend.*.json`の`llm`の値）。llama-serverには1つのモデルだけを載せるため、`/v1/models`のidに、接続先の`match`（なければ`model`）が含まれない接続先は、飛ばします。測るモデルでllama-serverを起動し直してから、`--target`で選びます
+- **接続先**：`baseUrl`・`model`のほか、`jsonSchema`・`maxTokens`・`temperature`・`contextTurns`を変えられます（書かない項目は`config/bench.*.json`の`services.llm`の値）。llama-serverには1つのモデルだけを載せるため、`/v1/models`のidに、接続先の`match`（なければ`model`）が含まれない接続先は、飛ばします。測るモデルでllama-serverを起動し直してから、`--target`で選びます
 - **結果**：`logs/bench/{日時}.md`に書き出し、要約の表を表示します。考えた時間は1問ずつの質問（ふつう・検索の判断・自己認識）の値で、台本の「質問で終わった割合」と「同じ型の連続」は、台本すべての合計です
 
 ### 音声認識の比較
@@ -407,7 +400,7 @@ bun run bench -- --no-model-check                # 読み込み中のモデル�
 - 無音・生活音・雑音だけの録音は、**空の`名前.txt`**を置きます（何も出さないのが正しい録音）。`.txt`がない録音は、警告して飛ばします
 - 正解の文字数が少ない録音ばかりにならないよう、短い発話と長い発話の両方を入れます。誤り率は、録音ごとの率の平均ではなく、誤りの合計を正解の文字数の合計で割ります
 
-**設定**：実行ファイルとモデルのフォルダは、マシンごとに違うため、`config/backend.local.json`に書きます（引数の`--exe`・`--models-dir`でも渡せます）。比べるモデルは`stt.bench.models`にあり、初期値は`setup_whisper.ps1`が取得する3つです（配列はまるごと置き換わるので、変えるときは全部書きます）。
+**設定**：実行ファイルとモデルのフォルダは、マシンごとに違うため、`config/bench.local.json`の`services.stt.bench`に書きます（引数の`--exe`・`--models-dir`でも渡せます）。比べるモデルは`services.stt.bench.models`にあり、初期値は`setup_whisper.ps1`が取得する3つです（配列はまるごと置き換わるので、変えるときは全部書きます）。
 
 ```json
 {
@@ -440,6 +433,8 @@ bun run bench:stt -- --logprob-threshold -0.25     # 確からしさのしきい
 - サーバーのログは`logs/bench/whisper_server_{モデル名}.log`に残ります
 
 ### ランチャー（apps/launcher）
+
+> **v8の手順です**（ランチャーからbackendは起動できなくなりました）。`config/backend.*.json`と`bun run backend`は、Phase 13でなくしました（設定は`apps/backend/wrangler.jsonc`の`vars`、比較スクリプトの設定は`config/bench.*.json`の`services`）。Phase 17（管理ページができた時点で、ランチャーごと消します）で書き直します。
 
 バックエンドPCで、6つのサービスを起動・監視し、backendを操作する画面です（S03）。Tauri 2＋TypeScript＋Viteで、サービスの起動と監視、手元のHTTPはRust（`apps/launcher/src-tauri/src/`）、画面と、正→副の切り替えの判断はTypeScript（`apps/launcher/src/`）が受け持ちます。
 
@@ -517,6 +512,8 @@ bun run launcher:dev     # = cd apps/launcher; bun run tauri dev（開発サー�
 - **端末の登録**：backendにつながると、登録コードを出し、QRと文字と残り時間を表示します。期限が切れたとき、登録に使われたときは、自動で新しいコードを出します。［拡大表示］で、QRとコードだけを大きく出します（S03e。Escか［閉じる］で戻る）。QRはテーマに関係なく白地に黒です
 
 ## 開発機の仮のサーバー
+
+> **v8の手順です**（llama-server・`whisper-server`・VOICEVOXは、Phase 14で置き換えるまで、モデル・音声認識の比較スクリプトだけが使います）。`config/backend.*.json`と`bun run backend`は、Phase 13でなくしました（設定は`apps/backend/wrangler.jsonc`の`vars`、比較スクリプトの設定は`config/bench.*.json`の`services`）。Phase 14（実際のサービスに向けた手順に）で書き直します。
 
 LLM・音声認識・音声合成は、本番ではバックエンドPC（Windows 11）で動かします。その準備を待たずに実際のAPIで会話を確かめるため、開発機（Windows）に同じサーバーを置きます。CPUで動かす想定です（開発機のGPUが使えれば、それでもかまいません）。バックエンドPCにも、この手順でサーバーを置きます。違いは「バックエンドPC（本番）」にあります。
 
@@ -634,12 +631,12 @@ VADのモデル（`-VadModels`に名前を渡す。既定は`silero-v6.2.0`。�
 
 Vulkan版（バックエンドPC）は、同じ引数で`bin\vulkan\whisper-server.exe`を起動します（GPUで動きます。GPUを使わせないときは`-ng`）。`-p`（`--processors`）は付けません（v1.9.5では、2以上にすると、VADが音声の区間を見つけなかったときに前回の結果が残って返ります）。
 
-- **開発機のCPUでは遅い**：large-v3-turboは、開発機（16スレッド、既定の4スレッド）で、3秒の発話に約25秒かかりました。バックエンドの`stt.timeoutMs`（初期値10秒）を超えて失敗します。開発機で会話の流れを確かめるときは、スタブ（`bun run backend:stub`）を使うか、`config/backend.local.json`で`stt.timeoutMs`を伸ばします
+- **開発機のCPUでは遅い**：large-v3-turboは、開発機（16スレッド、既定の4スレッド）で、3秒の発話に約25秒かかりました。v8のバックエンドの`stt.timeoutMs`（初期値10秒）を超えて失敗しました。Phase 14で、Workers AIの音声認識に置き換えます。開発機で会話の流れを確かめるときは、スタブ（`bun run backend:dev`）を使います
   Whisperは、無音や雑音だけの音声にも文を出すことがあります（開発機で3秒の無音を流すと「ご視聴ありがとうございました」が、W7-4では白色雑音・クリック音などで「はい」が出ました）。これを、次の順に防ぎ、空の発話として捨てます（機体のSilero VADとは別に、バックエンド側でもう一度確かめる形です）。
 
 - **VAD**（`whisper-server`の`--vad -vm`）：Silero VADが音声の区間を見つけなければ、Whisperに音声を渡さず、`text`が空・区切りが0件の応答になります（理由`empty`）。VADのしきい値（`-vt`）などは既定（0.5）のままで、起動オプションに足しません（2026年11月、large-v3-turbo q5_0で、合成した無音・雑音7件をすべて捨て、発話7件は1件も捨てず、誤り率も変わりませんでした。捨てた雑音は1件約10msで返ります。専用GPUメモリの増分は、VADなしと同じ約670MB）
 - **確からしさのしきい値**：`stt.whisper.logprobThreshold`（初期値`-0.3`）。`whisper-server`が返す区切りごとの`avg_logprob`（認識したトークンの対数確率の平均。0に近いほど確か）が、**すべての区切り**でこれを下回ったら捨てます（理由`low_logprob`）。「すべて」にするのは、長い発話の一部だけが不確かなときに全体を捨てないためです。上げる（0に近づける）ほど雑音をよく捨てますが、聞き取りにくい発話も捨てやすくなります。値は比較スクリプトの「発話の下端」「雑音の上端」で決めます。初期値は、VADなしで流したときに雑音から出た「はい」（−0.394〜−0.851）と、録音のセットの発話（下端−0.149〜−0.160）の間に置いたものです（2026年11月、large-v3-turbo q5_0。発話は1人の声の7件だけのため、会場で発話が捨てられたら（標準出力の`low_logprob`）下げます）
-- **決まり文句**：結果の全体が`stt.whisper.hallucinations`のどれかと一致したら捨てます（理由`hallucination`）。空白・句読点・記号と全角・半角の違いは無視しますが、**部分一致にはしません**（本当にそう言った発話の一部を捨てないため）。一覧に足すときは、比較スクリプトの「決まり文句の候補」を見ます（配列はまるごと置き換わるので、`backend.local.json`には全部書きます）。来場者が答えに使う「はい」は、一覧に足しません
+- **決まり文句**：結果の全体が`services.stt.whisper.hallucinations`のどれかと一致したら捨てます（理由`hallucination`）。空白・句読点・記号と全角・半角の違いは無視しますが、**部分一致にはしません**（本当にそう言った発話の一部を捨てないため）。一覧に足すときは、比較スクリプトの「決まり文句の候補」を見ます（配列はまるごと置き換わるので、`bench.local.json`の`services.stt.whisper.hallucinations`には全部書きます）。来場者が答えに使う「はい」は、一覧に足しません
 - v1.9.5の`no_speech_prob`（音声なしの確率）は、プロンプトを読ませた後の位置で取るため、無音でもつねに0になり、判断に使えません（v8で、音声なしのしきい値をやめました）
 - 捨てた結果は、会話ログには残さず、バックエンドの標準出力に出します：`stt: discarded (low_logprob) " はい" [empty 3, low_logprob 1, hallucination 0]`
 - 空の発話になったときは、機体は聞き取り中から待機中に戻り、何も記録しません。`whisper-server`が応答しないとき（`/health`が200でない）は、`health.stt`が`false`になります。入力元が`robot`のときは、入力ページは全面の案内、機体は眠っている顔になります（入力元がconsoleのときは、音声認識の応答を見ません）
@@ -701,6 +698,8 @@ Start-Process "$env:TEMP\voice.wav"   # 音声が再生されれば成功
 バックエンドの接続先は、`config/backend.local.json`（Git管理外）で上書きします。仮のサーバーと本番で変わるのは、接続先とモデル名だけです。上の手順のポート（8080・8081・50021）とモデル名（`qwen3-4b`）は、`config/backend.default.json`の初期値と同じなので、仮のサーバーでは上書きなしで`bun run backend`につながります（項目は「設定ファイル」）。
 
 ## バックエンドPC（本番）
+
+> **v8の手順です**（自宅のバックエンドPCでの本番の構成は、Workersに移して使わなくなります）。`config/backend.*.json`と`bun run backend`は、Phase 13でなくしました（設定は`apps/backend/wrangler.jsonc`の`vars`、比較スクリプトの設定は`config/bench.*.json`の`services`）。Phase 18（本番の手順に）で書き直します。
 
 > この節の前半（「バックエンドの設定（LAN）」まで）は、自宅のLANで各サービスを手で動かす手順（Phase 7〜8）です。Phase 10からは、「本番の形にする」で、名前付きトンネルとランチャーに切り替えます。
 
@@ -941,6 +940,8 @@ Phase 10から、機体・タブレット・スマホは、Cloudflareの名前�
 
 ## 展示当日の運用
 
+> **v8の手順です**（ランチャー・端末の切り替え・会話ログの整理の手順は、v8の構成のものです。会話ログは、Durable Objectに保存され、`bun run admin logs`で書き出します）。`config/backend.*.json`と`bun run backend`は、Phase 13でなくしました（設定は`apps/backend/wrangler.jsonc`の`vars`、比較スクリプトの設定は`config/bench.*.json`の`services`）。Phase 18で書き直します。
+
 ### 起動
 
 どの順で起動しても、つながった時点で自動で動き出します（入力ページと機体アプリは、つながるまで再接続を続けます）。
@@ -1037,7 +1038,7 @@ bun run console:icons    # 入力ページ（apps/console/public/icons/：32・1
 ```
 tekurobokun/
 ├─ apps/
-│  ├─ backend/   バックエンド（Bun）。会話の制御、llama-server・`whisper-server`・VOICEVOXの呼び出し、入力ページの配信、登録、管理用API
+│  ├─ backend/   バックエンド（Cloudflare Worker＋Durable Object）。`src/core/`が会話の中身、`src/worker/`が入口・RobotHub・SQLiteの保存・管理用API・Accessの確認。入力ページの配信と登録も担う。v8の外部サービスの実装（llama-server・`whisper-server`・Tavily）は、比較スクリプト用に残している（Phase 14で置き換える）
 │  ├─ console/   入力ページ（TypeScript＋Vite）
 │  ├─ robot/     機体アプリ（Tauri 2＋TypeScript＋Vite＋p5.js）
 │  └─ launcher/  ランチャー（Tauri 2＋TypeScript＋Vite）。バックエンドPCのサービスの起動と監視、backendの操作
@@ -1045,9 +1046,9 @@ tekurobokun/
 │  ├─ protocol/  WebSocketのメッセージと管理用APIの型・検証関数、登録コードとQRの中身の規則（アプリが共有）
 │  ├─ i18n/      Paraglide JS 2の辞書（原文：ja）と疑似ロケール、ロケールの判定
 │  └─ theme/     tokens.cssとフォント（M PLUS 1 Code・DotGothic16。OFLのライセンス文つき）
-├─ config/       設定ファイル（*.default.jsonをGitで管理し、*.local.jsonで上書き）。ランチャーの設定の雛形（launcher.default.json）
-├─ data/         登録済みの端末とトークンのハッシュ、音声認識の比較の録音（`data/stt_bench/`）（Git管理外）
-├─ logs/         会話ログ、モデル・音声認識の比較の結果、ランチャーが起動したサービスの出力（`logs/launcher/`）（Git管理外）
+├─ config/       人格プロンプト・禁止語・比較スクリプトの設定（*.default.jsonをGitで管理し、*.local.jsonで上書き）。ランチャーの設定の雛形（launcher.default.json）。Workerの設定は`apps/backend/wrangler.jsonc`
+├─ data/         音声認識の比較の録音（`data/stt_bench/`）と、管理CLIの出力（QR・会話ログの書き出し）（Git管理外）
+├─ logs/         モデル・音声認識の比較の結果、ランチャーが起動したサービスの出力（`logs/launcher/`）（Git管理外）。会話ログはDurable Objectに保存する
 ├─ scripts/      checkコマンドとその検査、モデル比較、音声認識の比較、開発用の管理CLI、whisper.cppの準備（`setup_whisper.ps1`）、アイコンの生成
 ├─ .github/      CIのワークフロー（checkコマンドを実行）
 ├─ docs/

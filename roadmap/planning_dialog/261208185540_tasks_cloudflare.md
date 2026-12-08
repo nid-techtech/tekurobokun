@@ -509,7 +509,7 @@ Phaseの推奨: Sonnet・high以上
 
 ## Phase 13: Workersへの土台（スタブで全体が動く）
 Phaseの推奨: Opus・high以上
-引き継ぎ: T13-1〜T13-6は完了（`bun run check`通過）。次はT13-7（`CONTRIBUTING.md`をv8の手順から`wrangler dev`へ書き直す。`bun run backend`・`backend:stub`・`config/backend.*.json`の記述は、もう存在しないものを指している）。LANから試すときは`bun run backend:dev --ip 0.0.0.0 --var publicUrl:http://{LANのIP}:8787`。比較スクリプトの設定は`config/bench.*.json`の`services`。ランチャーのbackendの起動は動かない（Phase 17で消す）。`health.tts`は文字列なので、真偽で判定しない（`=== "down"`）
+引き継ぎ: T13-1〜T13-7は完了（`bun run check`通過）。次はwalkのW13-1（Phase 13の検証）。LANから試すときは`bun run backend:dev --ip 0.0.0.0 --var publicUrl:http://{LANのIP}:8787`（手順は`CONTRIBUTING.md`の「バックエンドと入力ページ」）。比較スクリプトの設定は`config/bench.*.json`の`services`。ランチャーのbackendの起動は動かない（Phase 17で消す）。`health.tts`は文字列なので、真偽で判定しない（`=== "down"`）。imple 3節の「タイマーはalarmにまとめる」と、実装（会話のタイマーはsetTimeout、alarmはログの削除だけ）が食い違っている（T13-3のメモ。impleを直すかは未決）
 - [x] T13-1 【エージェント】`packages/protocol`をv9の形にする（imple 4節）：整数の`PROTOCOL_VERSION`（`1`）を置き、`hello`で送る。食い違えば`protocol_mismatch`を返して切断する。返事に`gesture`、ログの行に聞き流しの印と出典を足す。`Health`を`stt`・`llm`・`tts`・`search`と機体の接続にし、ttsの状態（稼働中・起動中・休止）を足す。管理用APIの型をv9の一覧にする（正副のLLMとランチャーのハートビートの型は消す）。検証関数と単体テストも直す
   - 依存: T12-3
   - メモ: 2.0.0のタグを打ってから着手する
@@ -537,9 +537,11 @@ Phaseの推奨: Opus・high以上
   - 依存: T13-5
   - 実施: Opus・high
   - メモ: Bunの`index.ts`（起動の入口と`--stub`）・`server.ts`・`health.ts`・`stub_availability.ts`・Bunの`admin_api.ts`・`file_store.ts`とそのテストを消し、`package.json`の`backend`・`backend:stub`（backendの`start`・`stub`）を消した（backendの`main`は`src/worker/index.ts`）。`config/backend.default.json`を消した。backendの項目はT13-3で`vars`に移し済みで、`host`・`port`・`admin.port`・`healthIntervalMs`・`stt.provider`・`search.provider`は不要になった。比較スクリプトが使うv8の外部サービスの設定（`llm`・`stt.whisper`・`stt.bench`・`search`・`dialogue.questionLoopThreshold`）は`config/bench.default.json`の`services`へ移し（マシンごとの値は`bench.local.json`の`services`。Phase 14で消す）、`config.ts`は`loadBenchServices`と型・人格の読み込みだけにした（`loadFilterConfig`は使い手がなくなり消した）。比較スクリプトのTavilyの回数は、1回の実行の中だけで数える（`MemoryUsageStore`）。`config/backend.local.json`（Git管理外。開発機は`tts.speaker`だけ）は手元に残る。話者74はPhase 14で`vars.tts.speaker`に入れる。ランチャー（Phase 17で消す）の`config/launcher.default.json`のbackendの起動はもう動かない。確認：`bun run check`通過、`wrangler deploy --dry-run`でWorkerのバンドルが通る
-- [ ] T13-7 【エージェント】`CONTRIBUTING.md`の開発の手順を`wrangler dev`にする（スタブでの起動、LANから機体とconsoleをつなぐ方法、管理用のCLI、Accessの確認を外す設定）
+- [x] T13-7 【エージェント】`CONTRIBUTING.md`の開発の手順を`wrangler dev`にする（スタブでの起動、LANから機体とconsoleをつなぐ方法、管理用のCLI、Accessの確認を外す設定）
   - 推奨: Sonnet・medium以上
   - 依存: T13-6
+  - 実施: Sonnet・high
+  - メモ: `CONTRIBUTING.md`の「起動」の節を`wrangler dev`の手順に書き直した（「バックエンドと入力ページ」「端末の登録」「タブレットへのインストール」「設定」（旧「設定ファイル」）「禁止語と会話ログ」「検索と人格プロンプト」と、開発環境・機体アプリの節・リポジトリ構成の記述）。内容：`bun run backend:dev`（入力ページのビルドは`wrangler.jsonc`の`build`が自動で走らせる）、スタブの会話の確かめ方（「崩れ」「落ちて」「きんしご」）、状態は`apps/backend/.wrangler/state/`に残ること、管理用APIの一覧とAccessの確認を外す設定（`backend:dev`の`--var`）、管理CLIの全コマンドと`TEKUROBO_ADMIN_URL`・サービストークン、LANから機体とconsoleをつなぐ方法（`--ip 0.0.0.0 --var publicUrl:…`、`.dev.vars`でも上書きできる）、`PROTOCOL_VERSION`の食い違い（4002）、`vars`の表。確かめた点：`.dev.vars`の`publicUrl`が登録のQRに出ること、`bun run backend:dev --port … --ip …`が`wrangler dev`まで渡ること、`.wrangler/state`に入力元が残ること。`filter.local.json`がWorkerに取り込まれないこと（生成スクリプトはPhase 14）、人格プロンプトとTavilyの使い道（比較スクリプトだけ）も書いた。ランチャー・開発機の仮のサーバー・バックエンドPC（本番）・展示当日の運用の4つは、v8の手順のまま、冒頭にv8の手順であることとなくした項目を書き、Phase 14・17・18で書き直す（T14-10・T17-4・T18-1に含まれる）。確認：`bun run check`通過
 
 ## Phase 14: クラウドの外部サービス（音声認識・Claude・声）
 Phaseの推奨: Opus・high以上

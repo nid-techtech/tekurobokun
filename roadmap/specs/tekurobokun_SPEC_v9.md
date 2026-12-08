@@ -57,7 +57,7 @@ OSCの展示で、機体の前で来場者どうしが話すと、テクロボ�
 - 次のどれかに当たる発言には、必ず返事をする
   - 名前を呼んでいる（「テクロボくん」「テクロボ」など。呼び方の一覧は設定で変えられる。音声認識の表記ゆれも一覧に入れる）
   - 会話中である：テクロボくんが話し終えてから一定時間（初期値20秒、設定で変更可）以内の発言
-- それ以外の発言は、Claudeに「テクロボくんに話しかけているか」も判定させる。返事の形式を`{reply, say, emotion, search}`に広げ、`reply`が`false`なら`say`以下を使わずに待機へ戻る。判定は返事と同じ1回の問い合わせで行い、問い合わせの回数は増やさない
+- それ以外の発言は、Claudeに「テクロボくんに話しかけているか」も判定させる。返事の形式を`{reply, say, emotion, gesture}`に広げ、`reply`が`false`なら`say`以下を使わずに待機へ戻る。判定は返事と同じ1回の問い合わせで行い、問い合わせの回数は増やさない
 - 人格プロンプトに、判定の基準（テクロボくんへの質問・呼びかけ・テクロボくんの話への反応は返事をする。来場者どうしの会話、独り言、スタッフの説明は返事をしない。迷ったら返事をしない）を書く
 - 判定の結果が出るまでは、機体の顔を待機（S02a）のままにし、考え中（S02d）にしない。必ず返事をする発言は、今までどおり考え中にする
 - 聞き流した発言は、consoleに薄い色で`(聞き流し)`を付けて出す（S01h）。会話の履歴には入れるが、履歴を区切る無音の時間は延ばさない。会話ログには判定の結果と、どの規則に当たったかを残す
@@ -134,7 +134,7 @@ v8から変えないもの：素のTypeScript＋Vite（console）、p5.js 2系�
 | 検索 | Claude APIのWeb検索ツール（`web_search_20260318`、`allowed_callers: ["direct"]`） | 1,000回あたり10ドル＋結果のトークン。Haiku 5.5で使えるかは、Models APIの`capabilities.server_tools.web_search`で着手時に確かめる。`20260209`以降は、検索の結果をコードで絞り込む機能（dynamic filtering）が既定で働くが、コードの実行の分だけ待ち時間が延びるため、`allowed_callers: ["direct"]`で切り、検索を直接呼ぶ（速さを比べて決める）。検索の間はストリーミングが止まる。応答時間の公式の数値はないため、比較スクリプトで測る |
 | 管理ページ | 素のTypeScript＋Vite（`apps/admin`）、Workersの静的配信 | consoleと同じ作り。ランチャーの`view.ts`・`format.ts`・`qr.ts`は移して使い、Tauriの部分は捨てる |
 | 管理の守り | Cloudflare Access（セルフホストのアプリケーション） | `/admin`と管理用APIのパスに掛ける。無料の範囲で使う |
-| ドメイン | `tekurobo.nid-techtech.com`（v8で決めた公開ホスト名） | 名前付きトンネルからWorkersのカスタムドメインに付け替える |
+| ドメイン | `tekuroboapi.nid-techtech.com`（v8のT10-8で決めた公開ホスト名） | 名前付きトンネルのDNSレコードを消し、Workersのカスタムドメインに付け替える。オリジンが変わらないため、PWAは入れ直さずに使える見込み |
 
 廃止するもの：llama.cpp（llama-server）とQwenのモデル、whisper.cpp（whisper-server）、自宅でのVOICEVOX、cloudflared、ランチャー（`apps/launcher`）、Chrome Remote Desktop、Bunのbackendの起動スクリプト。
 
@@ -294,4 +294,4 @@ v8から変えないもの：素のTypeScript＋Vite（console）、p5.js 2系�
 - GitHub：https://github.com/nid-techtech/tekurobokun （System）、`nid-techtech/tekurobokun-hardware`（Hardware、新規）
 - 識別子：機体アプリ`com.nid-techtech.tekurobokun`（v5のまま）。ランチャーの`com.nid-techtech.tekurobokun-launcher`は廃止
 - 新しいアプリ：`apps/admin`。廃止するアプリ：`apps/launcher`
-- Workerの名前：`tekurobokun`、公開ホスト名：`tekurobo.nid-techtech.com`
+- Workerの名前：`tekurobokun`、公開ホスト名：`tekuroboapi.nid-techtech.com`

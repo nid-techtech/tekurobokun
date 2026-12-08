@@ -1,6 +1,6 @@
-# tekurobokun tasks（雑音を捨てる条件を直し、走行を外した版）
+# tekurobokun tasks（バックエンドをCloudflareに移す版）
 
-目標は0.2.0（Phase 12）まで。Phase 1〜5はv5（展示版）で完了済み。設計は`261121065021_imple_no_drive.md`（v5までの設計は`archived/261114070529_imple_exhibition.md`）。実機の検証は各Phaseに置き、会場と同じ条件での通しだけをPhase 11に置く（`development/261121005459_change_stt_whisper.md`）。v8で走行をスコープ外にし、Phase 9を廃止した（`development/261121064523_change_stt_discard_no_drive.md`）。本文の頭に「（バックエンドPCで）」とある【エージェント】の項目は、バックエンドPCのClaude Codeで行う。機械が変わる項目の前で、引き継ぎメモとコミットメッセージを書いて停止する。
+目標は、OSC版2.0.0（Phase 12。v8の構成）を出し、System 3.0.0（Phase 19。v9の構成）まで。Phase 1〜5はv5（展示版）で完了済み。設計は`261208173022_imple_cloudflare.md`（v8までの設計は`archived/261121065021_imple_no_drive.md`、v5までは`archived/261114070529_imple_exhibition.md`）。v9への変更は`development/261208172543_change_cloudflare.md`。実機の検証は、依存する実装がそろう最初のPhaseに置く。v8で走行をスコープ外にしてPhase 9を廃止し、v9でPhase 16として戻した。v9でランチャー・名前付きトンネル・バックエンドPCをなくしたため、Phase 10の残りとPhase 11を廃止した（会場と同じ条件での通しはPhase 18）。Phase 10までの完了済みの項目にある「（バックエンドPCで）」は、当時の記録として残す。
 
 ## Phase 1: 土台
 Phaseの推奨: Opus・high以上
@@ -435,7 +435,7 @@ Phaseの推奨: Opus・high以上
 
 ## Phase 10: ランチャー
 Phaseの推奨: Opus・high以上
-引き継ぎ: Phase 8の完了前に先回りし、開発機でT10-1〜T10-7とW10-1〜W10-3を完了（W10-2・W10-3で見つけた2件は直した。`development/261121083615_fix_phase10.md`）。T10-8・T10-11も完了。T10-12・T10-13も完了（ユーザー）。次は、バックエンドPCでW10-8（エージェント。GPUでの正→副の切り替え）。続けてユーザーのW10-9〜W10-12。Phase 8（バックエンドPCで作業中）と同時に進めたため、pullのときに`CONTRIBUTING.md`と`packages/i18n/messages/ja.json`の衝突に注意
+引き継ぎ: T10-1〜T10-13とW10-1〜W10-3は完了。W10-8〜W10-12は、v9でランチャー・トンネル・バックエンドPCをなくしたため廃止（OSCの展示で実地に動いたことを検証の代わりとした。`development/261208172543_change_cloudflare.md`）。次はPhase 12のT12-1
 - [x] T10-1 【エージェント】`apps/launcher`の土台を作る：Tauri 2.12以降＋素のTypeScript＋Vite、識別子`com.nid-techtech.tekurobokun-launcher`、`tokens.css`、i18n（S03の`launcher.*`の文言を辞書へ移す）、マスターSVGからのアイコン（生成スクリプトを広げる）、ワークスペースとcheckコマンドへの組み込み
   - 依存: T6-7
   - 実施: Opus・high
@@ -480,7 +480,7 @@ Phaseの推奨: Opus・high以上
 - [x] T10-13 【ユーザー】タブレット・スマホで、公開ホスト名のconsoleをPWAとして入れ直す（T11-6の一部）
   - 依存: T10-12
 
-## Phase 11: 会場と同じ条件での通し
+## Phase 11: 会場と同じ条件での通し（v9で廃止）
 - T11-1 → T7-18・T10-7に統合（v7で実機の検証を各Phaseへ移したため。以下同じ）
 - T11-2 → T7-19・T7-20に分割
 - T11-3 → T8-11・T8-12に分割
@@ -488,14 +488,132 @@ Phaseの推奨: Opus・high以上
 - T11-5 → T10-11・T10-12に分割
 - T11-6 → T7-21・T9-6・T10-13に分割（T9-6はv8で廃止）
 - T11-7 → T7-25・W9-5に分割（走行の速さはW9-5で決める。W9-5はv8で廃止）
-- [ ] T11-8 【ユーザー】会場と同じ条件を用意する：モバイルルーター（なければスマホのテザリング）に機体とタブレット・スマホをつなぎ、スマホにChrome Remote Desktopを入れる
-  - 依存: T10-13
+- T11-8 → 廃止（v9でランチャー・トンネル・バックエンドPCをなくしたため。会場と同じ条件での通しはT18-4・W18-2で行う）
 
-## Phase 12: 公開の準備（0.2.0）
+## Phase 12: 公開の準備（OSC版 2.0.0）
 Phaseの推奨: Sonnet・high以上
+引き継ぎ: v8の構成のまま、OSC版を2.0.0として出す（v9の7節。0.2.0の予定を振り直した）。2.0.0のタグのあとでPhase 13（v9）に着手する
 - [ ] T12-1 【ユーザー】掲示とREADMEの注意事項の文言（声は外に送らず、検索語だけをTavilyに送ること）を決める
-  - 依存: W11-7
+  - 依存: T10-13
+  - メモ: v9で依存を、廃止したW11-7からT10-13に替えた
 - [ ] T12-2 【エージェント】READMEとGitHubのAbout欄の文案を書き直す（会場と自宅の構成、外部に送るもの、会話の記録、コード署名がないこと）。`CONTRIBUTING.md`の古い記述を直す
   - 依存: T12-1
-- [ ] T12-3 【エージェント】0.2.0のリリース準備をする（`CHANGELOG.md`、バージョン（ランチャーを含む）、`timeline.md`、機体アプリとランチャーの`tauri build`の確認）。コミットメッセージとコマンドの提示で停止する
+- [ ] T12-3 【エージェント】2.0.0のリリース準備をする（`CHANGELOG.md`、バージョン（ランチャーを含む）、`timeline.md`、機体アプリとランチャーの`tauri build`の確認）。あわせて、バージョンを振り直す（SPEC v9の7節）：`CHANGELOG.md`の`0.1.0`を`1.0.0`（メイカーズ版）に書き換え、`timeline.md`に訂正の行を追記し（過去の行は書き換えない）、タグを打つコミットの候補（`nid-techtech/tekurobokun-lite`の`v0.1.0`、このリポジトリの`v1.0.0`・`v2.0.0`）を出す。コミットメッセージとコマンドの提示で停止する（タグはユーザーが打つ）
   - 依存: T12-2
+  - メモ: v9で0.2.0を2.0.0にし、振り直しを足した
+
+## Phase 13: Workersへの土台（スタブで全体が動く）
+Phaseの推奨: Opus・high以上
+- [ ] T13-1 【エージェント】`packages/protocol`をv9の形にする（imple 4節）：整数の`PROTOCOL_VERSION`（`1`）を置き、`hello`で送る。食い違えば`protocol_mismatch`を返して切断する。返事に`gesture`、ログの行に聞き流しの印と出典を足す。`Health`を`stt`・`llm`・`tts`・`search`と機体の接続にし、ttsの状態（稼働中・起動中・休止）を足す。管理用APIの型をv9の一覧にする（正副のLLMとランチャーのハートビートの型は消す）。検証関数と単体テストも直す
+  - 依存: T12-3
+  - メモ: 2.0.0のタグを打ってから着手する
+- [ ] T13-2 【エージェント】backendの中身から実行環境を切り出す：`ConversationSession`・`InputSourceRegistry`・`DeviceAuth`・`ContentFilter`・`ConversationLog`が使う時刻・保存（端末・検索回数・会話ログ）・乱数・`fetch`をインターフェースにして注入する形にし、テストはメモリの実装で動かす。振る舞いは変えず、既存の単体テストが通るようにする
+  - 推奨: Opus・xhigh以上
+  - 依存: T13-1
+- [ ] T13-3 【エージェント】Workerの入口と`RobotHub`（Durable Object）を作る：`wrangler.jsonc`（名前`tekurobokun`、`vars`、SQLiteのmigrations、consoleの静的配信）、WSSの受け口（WebSocket Hibernation API。接続ごとの端末の情報は接続に添付して持つ）、SQLiteの保存の実装（端末・検索回数・会話ログ）、3か月より古いログの削除（alarm）、音声認識・LLM・声のスタブ。APIキーなしで`wrangler dev`で動くようにする。Wranglerは着手時の最新を使い、APIは公式ドキュメントで確かめる
+  - 依存: T13-2
+- [ ] T13-4 【エージェント】管理用APIを作る：Accessで守るパス（imple 4節）、WorkerでのAccessのJWTの確認（チームのドメインと`aud`は`vars`、`wrangler dev`のときだけ確認を外せる）、HTTPの各操作、`/admin/events`（WebSocket）、会話ログのJSON Linesの書き出し、ttsを起こす・身振りの停止の受け口（状態を持ち、配信する）。開発用のCLI（`scripts/admin.ts`）を新しい管理用APIに合わせ、`OperatorConsole`をなくす
+  - 依存: T13-3
+- [ ] T13-5 【エージェント】機体の`RobotLink`とconsoleの`Link`をv9のprotocolにする：接続先をWorkersのURL（WSS。開発機は`wrangler dev`のLANのアドレス）にし、`hello`で`PROTOCOL_VERSION`を送り、`protocol_mismatch`で機体はS02e、consoleはS01fにする。`health`の形の変更に合わせる。consoleのビルドの出力をWorkersの静的配信に載せる
+  - 依存: T13-4
+  - 画面: S01f, S02e
+- [ ] T13-6 【エージェント】Bunの`Server`・起動の入口・`--stub`の起動・`data/`と`logs/`へのファイルの保存をなくし、`config/backend.*.json`の項目を`wrangler.jsonc`の`vars`へ移す（imple 6節）。v8の外部サービスの実装（llama-server・`whisper-server`・Tavily）と比較スクリプトは、Phase 14で置き換えるまで、checkコマンドが通る形で残す
+  - 依存: T13-5
+- [ ] T13-7 【エージェント】`CONTRIBUTING.md`の開発の手順を`wrangler dev`にする（スタブでの起動、LANから機体とconsoleをつなぐ方法、管理用のCLI、Accessの確認を外す設定）
+  - 推奨: Sonnet・medium以上
+  - 依存: T13-6
+
+## Phase 14: クラウドの外部サービス（音声認識・Claude・声）
+Phaseの推奨: Opus・high以上
+- [ ] T14-1 【ユーザー】CloudflareのアカウントでWorkers Paidを有効にし、AnthropicのAPIキーを作って開発機の`apps/backend/.dev.vars`（Git管理外）に置く。ローカルでContainersを動かすためにDockerが要る場合は入れる（要るかどうかと入れるものは、エージェントが公式ドキュメントで確かめて伝える）
+  - 依存: T13-7
+- [ ] T14-2 【エージェント】`SpeechRecognizer`をWorkers AI（`@cf/openai/whisper-large-v3-turbo`、日本語に固定、`vad_filter`）にする。返る値で捨てる判定（`empty`・`low_logprob`・`hallucination`）ができるかを確かめ、できなければ決まり文句の一覧と音声の長さで代える。`whisper-server`の実装・設定・`scripts/setup_whisper.ps1`を消す。`scripts/bench_stt.ts`を、録音のセットをWorkers AIに流して誤り率・時間・捨てた数を出し、実行前に呼ぶ回数と費用の見積もりを出す形にする
+  - 依存: T14-1
+- [ ] T14-3 【エージェント】`DialogueEngine`をClaude API（公式SDK`@anthropic-ai/sdk`、`claude-haiku-5-5`）にする（imple 3節・4節）：`strict: true`の`respond`ツールで`{reply, say, emotion, gesture}`を受ける、`web_search`（`max_uses: 1`、`user_location`、`allowed_callers: ["direct"]`）を渡す、ストリーミングで検索の開始・検索語・出典・`respond`の引数を取り出す、検索の開始で定型の前置きを話させる、今月の検索回数とトークン数を`usage`から数える、上限で`web_search`を渡さない、検索の失敗は検索なしで答えさせる、人格プロンプトをキャッシュに載せる、effortを設定で渡す。ツールの版とHaiku 5.5でWeb検索が使えるか（Models APIの`capabilities`）は着手時に確かめる。`WebSearcher`（Tavily）・llama-serverの実装・正副の別名をなくす。会話ログにモデルのID・トークン数・出典のURLを足す。スタブは、検索あり・なし・失敗・身振りの返事を、入力の文で選べるようにする
+  - 依存: T14-2
+- [ ] T14-4 【エージェント】`scripts/bench_dialogue.ts`を、Claude Haiku 5.5とClaude Sonnet 5.5（effortを含む）の比較にする。比べる項目と、v8の質問セット・台本は変えない。実行前に呼ぶ回数と費用の見積もりを出す
+  - 推奨: Sonnet・high以上
+  - 依存: T14-3
+- [ ] T14-5 【エージェント】consoleのS01hに、検索の出典の行（ページ名とドメイン）を足す。文言はモックから辞書へ移す
+  - 推奨: Sonnet・high以上
+  - 依存: T14-3
+  - 画面: S01h
+- [ ] T14-6 【エージェント】`TtsEngine`を、ContainersのVOICEVOX ENGINE 0.25.2（CPU版）にする：`apps/backend/containers/voicevox/`のDockerfile、インスタンス（`standard-3`から）、休止までの時間（設定）、機体の接続時と管理用APIの「ttsを起こす」で起こす、起きるまで機体は考え中の顔、ttsの状態（稼働中・起動中・休止）の配信。開発機ではローカルのVOICEVOX ENGINEにも向けられるようにする。動く場所と起動にかかる時間を測って記録する
+  - 依存: T14-3
+  - 画面: S02d
+- [ ] T14-7 【エージェント】`ServiceHealth`を作る：外部サービスを呼んだ結果から`stt`・`llm`・`tts`・`search`の状態を決め、機体（S02e）・console（S01f）・`/admin/events`へ知らせる。応答しなくなったとき・戻ったときを、できごととして出す
+  - 依存: T14-2, T14-3, T14-6
+  - 画面: S01f, S02e
+- [ ] T14-8 【ユーザー】人格プロンプト（`config/persona.md`・`config/persona_self.md`）を、Claude向けに書き直すかを決め、要れば書き直す（SPEC v9の9節）
+  - 依存: T14-3
+- [ ] T14-9 【エージェント】比較スクリプト（対話・音声認識）の呼ぶ回数と費用の見積もりを示し、ユーザーの承認を受けてから流す。結果から、effort、検索の絞り込み（`allowed_callers`）、捨てる条件のしきい値を提案し、ユーザーが決めた値を`wrangler.jsonc`の`vars`の初期値にする。結果は`logs/bench/`に残す
+  - 依存: T14-4, T14-7, T14-8
+- [ ] T14-10 【エージェント】`CONTRIBUTING.md`に、APIキーの置き場所（`.dev.vars`）、実際のサービスでの`wrangler dev`、ローカルのVOICEVOXに向ける設定、Containersの開発の手順、比較スクリプトの費用と見積もりを書く
+  - 推奨: Sonnet・medium以上
+  - 依存: T14-9
+
+## Phase 15: 話しかけられたときだけ返事をする
+Phaseの推奨: Opus・high以上
+- [ ] T15-1 【エージェント】`AddresseeGate`と判定の流れを作る（imple 3節・5節）：名前の一覧（表記ゆれを含む）と会話中の時間（初期値20秒）で「必ず返事をする」を決め、当たらなければClaudeに`reply`で判定させる。判定の基準の指示は、開発者が直せる設定のファイルに置く。判定の間は機体の顔を待機のままにし、必ず返事をする発言は考え中にする。`reply`が`false`なら待機に戻し、consoleに聞き流しの印つきで配信し、履歴に入れるが無音の時間は延ばさない。consoleからの入力は判定しない。会話ログに判定の結果と当たった規則を残す
+  - 依存: T14-10
+  - 画面: S02a, S02d
+- [ ] T15-2 【エージェント】consoleのS01hに、聞き流した発言の行（薄い色、`(聞き流し)`）を足す。文言はモックから辞書へ移す
+  - 推奨: Sonnet・high以上
+  - 依存: T15-1
+  - 画面: S01h
+- [ ] T15-3 【エージェント】`scripts/bench_dialogue.ts`に、来場者どうしの会話・テクロボくんへの呼びかけ・会話の続きを混ぜた台本を足し、返事をした割合・聞き流した割合を出す
+  - 推奨: Sonnet・high以上
+  - 依存: T15-1
+- [ ] T15-4 【エージェント】`CONTRIBUTING.md`に、名前の一覧・会話中の時間・判定の基準の指示の設定と、聞き流しの確かめ方を書く
+  - 推奨: Sonnet・medium以上
+  - 依存: T15-3
+
+## Phase 16: 走行と身振り
+Phaseの推奨: Opus・high以上
+- [ ] T16-1 【エージェント】`InputRouter`にkeyup・ウィンドウのblur・自動リピートの無視を加え、`DriveStateMachine`を押している間だけ動く方式に作り直す（押されているキーの集合、最後に押したキーを優先、離したらまだ押しているキーに戻る）。単体テストを書く（v7のT9-2）
+  - 依存: T1-3
+- [ ] T16-2 【エージェント】`DriveController`と`DriveOutput`（`SerialDriveOutput`・`RecordingDriveOutput`）を作り、`SerialLink`（Rust）を配線する：コマンドの設定、周期送信（80ms）、ポートの自動選択、書き込みの失敗での切断の検知、blur・切断・停止で`0,0`を送って周期送信を止める。機体の設定に`drive.enabled`（既定`false`）・`port`・速さを足す（v7のT9-3）
+  - 依存: T16-1
+- [ ] T16-3 【エージェント】走行中のマイクの停止（止まってから`drive.micResumeMs`で戻す）と、デバッグHUDの走行の状態・シリアルの接続状態を加える（v7のT9-4）
+  - 依存: T16-2, T7-4
+- [ ] T16-4 【エージェント】`GesturePlayer`を作る（imple 3節）：`shake`・`look_left`・`look_right`を旋回の向きと時間の並びに変えて`DriveStateMachine`に渡す、返事の最初の文を話し始めるときに1回だけ動かす、1回の時間・速さ・合計の上限（設定）、キー操作での中断と直後の待ち、身振りの停止（管理用API）と`drive.enabled`が`false`のときは無視、動き終えてから待ってマイクを戻す。`gesture`を使う場面の指示を、判定の基準と同じ設定のファイルに足す
+  - 依存: T16-3, T15-1, T13-4
+- [ ] T16-5 【エージェント】`CONTRIBUTING.md`に、走行と身振りの設定（`drive.enabled`の既定が`false`である理由、速さ、ポート、身振りの時間と上限）、開発機での確かめ方（`RecordingDriveOutput`とスタブの身振りの返事）を書く。Hardwareのリポジトリに置く、シリアルの形式（`serial: 1`、`"L,R\n"`）とArduinoの受信タイムアウトの説明の文案を、完了報告で示す
+  - 推奨: Sonnet・medium以上
+  - 依存: T16-4
+- [ ] T16-6 【ユーザー】`nid-techtech/tekurobokun-hardware`を作り、ヘボコン版のArduinoのスケッチ（`tekurobokun-lite/arduino_sketch/`）と、T16-5の文案を置く。必要ならArduinoにスケッチを書き込み、機体にArduinoと履帯をつなぐ
+  - 依存: T16-5
+
+## Phase 17: 管理ページ
+Phaseの推奨: Sonnet・high以上
+- [ ] T17-1 【エージェント】`apps/admin`の土台を作る：素のTypeScript＋Vite、`tokens.css`、i18n（S03の文言を`admin.*`として辞書へ。辞書の`launcher.*`のうち使うものを移す）、マスターSVGからのファビコン、Workersの`/admin`での静的配信。ランチャーの`view.ts`・`format.ts`・`qr.ts`を移し、Tauriの部分は使わない
+  - 依存: T13-4
+- [ ] T17-2 【エージェント】管理ページの画面を作る：端末の一覧と登録の解除、入力元のラジオ、マイクの一時停止と再開、会話のリセット、身振りの停止、サービスの行（状態だけ。ttsは休止なら［声を起こす］）、機体がつながっていない帯とサービスが応答しない帯、登録コードの面（QR・文字・残り時間・新しいコード・スマホの画面いっぱいの拡大）、今月の検索回数と会話ログの件数、JSON Linesの書き出し、できごとの一覧。390幅が基準で、1280幅以上は2列にする
+  - 推奨: Opus・high以上
+  - 依存: T17-1, T16-4
+  - 画面: S03a, S03b, S03c, S03d, S03e
+- [ ] T17-3 【エージェント】`apps/launcher`をなくす：コード、`config/launcher.default.json`、アイコンの生成の対象（`launcher:icons`）、タスクスケジューラのスクリプト、辞書の使わない`launcher.*`、checkコマンドとCIの参照
+  - 依存: T17-2
+- [ ] T17-4 【エージェント】`CONTRIBUTING.md`に、管理ページの開発（`wrangler dev`での開き方、Accessの確認を外す設定）を書き、ランチャーの節を消す
+  - 推奨: Sonnet・medium以上
+  - 依存: T17-3
+
+## Phase 18: 本番への切り替えと、会場と同じ条件での通し
+Phaseの推奨: Sonnet・high以上
+- [ ] T18-1 【エージェント】本番の設定（カスタムドメイン`tekuroboapi.nid-techtech.com`、Accessのチームのドメインと`aud`、Containersの本番の設定）を`wrangler.jsonc`に書き、`CONTRIBUTING.md`に本番の手順（トンネルのDNSレコードからの付け替え、Accessのアプリケーションの作り方（`/admin`と管理用APIのパス、許可するメールアドレス）、`wrangler secret put`、`wrangler deploy`）を書く。バックエンドPC・whisper-server・名前付きトンネル・Chrome Remote Desktopの節を消す
+  - 依存: T17-4
+- [ ] T18-2 【ユーザー】トンネルの`tekuroboapi.nid-techtech.com`のDNSレコードを消し、バックエンドPCのcloudflaredとランチャーを止める。Accessのアプリケーションを作り（許可する人はSPEC v9の9節で決める）、`ANTHROPIC_API_KEY`を`wrangler secret put`で入れ、`wrangler deploy`する
+  - 依存: T18-1
+- [ ] T18-3 【ユーザー】スマホで管理ページを開き、機体（QR）・タブレット・スマホ（コード）を登録し直す。consoleのPWAを入れ直さずに使えるかを確かめる（使えなければ入れ直す）
+  - 依存: T18-2
+- [ ] T18-4 【ユーザー】会場と同じ条件を用意する：モバイルルーター（なければスマホのテザリング）に、機体・タブレット・スマホをつなぐ
+  - 依存: T18-3
+
+## Phase 19: 公開の準備（System 3.0.0）
+Phaseの推奨: Sonnet・high以上
+- [ ] T19-1 【ユーザー】掲示とREADMEの注意事項の文言（声はCloudflare（Workers AI）へ、文字にした発言と検索語はAnthropicへ送ること、会話ログは最大3か月保存すること）を決める
+  - 依存: W18-3
+- [ ] T19-2 【エージェント】READMEとGitHubのAbout欄の文案を書き直す（v9の構成、外部に送るもの、会話の記録と保存期間、コード署名がないこと、互換表（System・protocol・serial・Hardware rev・周辺環境の版。0.1.0・1.0.0・2.0.0・3.0.0の行））。`CONTRIBUTING.md`の古い記述を直す
+  - 依存: T19-1
+- [ ] T19-3 【エージェント】3.0.0のリリース準備をする（`CHANGELOG.md`、バージョン、`timeline.md`に「リリース準備 3.0.0（プランアセット v9）」、機体アプリの`tauri build`と`wrangler deploy --dry-run`の確認）。コミットメッセージとコマンドの提示で停止する
+  - 依存: T19-2

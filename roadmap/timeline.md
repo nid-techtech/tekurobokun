@@ -7,3 +7,4 @@
 - 261120155121 プランアセット v6：会場と自宅に分ける（claude.aiの改訂版を取り込み。実機の検証はPhase 11にまとめる） ← development/261120153038_change_venue_home_split.md
 - 261121012332 プランアセット v7：音声認識をローカルのwhisper.cppにし、実機の検証を各Phaseへ移す（claude.aiの改訂版を取り込み） ← development/261121005459_change_stt_whisper.md
 - 261121065309 プランアセット v8：無音・雑音をwhisper-serverのVADと認識の確からしさで捨てる、履帯での走行をスコープから外す（Phase 9を廃止） ← development/261121064523_change_stt_discard_no_drive.md
+- 261208173727 プランアセット v9 → System 3.0.0：バックエンドをCloudflareに移す（claude.aiの改訂版を取り込み。公開ホスト名をtekuroboapiにし、返事の形式の書き間違いを直した。Phase 10の残りとPhase 11を廃止し、OSC版2.0.0のあとにPhase 13〜19を置く） ← development/261208172543_change_cloudflare.md

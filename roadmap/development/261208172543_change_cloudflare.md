@@ -1,12 +1,12 @@
 # 仕様変更：バックエンドをCloudflareに移す（claude.aiの改訂版 v9 の取り込み、System 3.0.0）
 
-- 状態: 承認待ち
+- 状態: 承認済み（新版 261208173022、プランアセット v9）
 - 対象: プランアセット v8 → v9、imple・tasks・walk（261121065021）→ 新版
 - きっかけ: claude.aiで作った改訂版プランアセット（`tekurobokun_SPEC.md`ほか。v9）が、リポジトリのルートに置かれた。変更点の要約は、SPEC v9の冒頭の「変更点の要約」を正とし、ここでは繰り返さない（要点：バックエンドを自宅のバックエンドPCからCloudflare（Workers・Durable Objects・Workers AI・Containers）へ移す、LLMをClaude API（Claude Haiku 5.5）に、検索をClaude APIのWeb検索ツールに替える、ランチャーをWorkersが配信する管理ページ（`apps/admin`）に替える、話しかけられたときだけ返事をする、履帯での走行と首を振る身振りを戻す、バージョンの付け方を決める）
 
 ## 取り込みの前に確かめたこと
 
-- ルートのファイルとSPEC v9の「同梱するデザインアセット」は一致する（SPEC・mock S01〜S03・tokens・brand・icon_master・system_const）。ほかに`tekurobokun_mock_work.html`（全画面をまとめたclaude.aiの作業用ファイル。S01〜S03とはタイトル・説明・表示の絞り込みだけが違う）があるが、アセットの一覧にないため取り込まない（ユーザーの判断。ルートからはユーザーが消す）
+- ルートのファイルとSPEC v9の「同梱するデザインアセット」は一致する（SPEC・mock S01〜S03・tokens・brand・icon_master・system_const）。ほかに`tekurobokun_mock_work.html`（全画面をまとめたclaude.aiの作業用ファイル。S01〜S03とはタイトル・説明・表示の絞り込みだけが違う）があるが、アセットの一覧にないため取り込まない（ユーザーの判断。ルートからはユーザーが消した）
 - `tokens.css`・`brand.md`はv8と同じ。`icon_master.svg`は、C2PAのメタデータ（`<metadata>`）が加わっただけで、図形とレイヤー構成は同じ。各モックのブランドトークンのブロックもv8から変わっていない
 - 画面IDの一覧（S01a〜S01i、S02a〜S02i、S03a〜S03e）は、モックの画面と一致する。モックに「決めたいこと」の節は残っていない
 - v8からのモックの変更：S03は管理ページに作り直し（スマホ390幅が基準、1280幅以上で2列）、S01hに聞き流した発言の行（`.sh.ignored`、薄い色で`(聞き流し)`）と検索の出典の行を足した、S01・S02の注記の「ランチャー」を「管理ページ」にした
@@ -120,4 +120,5 @@ v9に合わせて書き直す。1節（方針：Workersとスタブ、実機は`
 ### そのほか
 
 - `timeline.md`に、プランアセット v9の行（claude.aiの改訂版を取り込み、System 3.0.0）を追記する
+- `docs/brand/tekurobokun_icon_master.svg`（マスターSVGの写し）を、v9のものに置き換える（C2PAのメタデータだけの違いで、checkコマンドのトークンの検査が写しの一致を確かめるため。図形が同じなので、生成済みのアイコンは作り直さない）
 - コード・設定・`CONTRIBUTING.md`・READMEは、この変更では変えない（各Phaseの項目で変える）

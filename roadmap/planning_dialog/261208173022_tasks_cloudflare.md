@@ -497,8 +497,10 @@ Phaseの推奨: Sonnet・high以上
   - 依存: T10-13
   - メモ: v9で依存を、廃止したW11-7からT10-13に替えた
   - メモ: OSCの展示パネル（`tctc_panel2_tekurobo_ai_261121071813.pdf`）の文言で決定：「来場者との会話のログデータは3ヶ月以下の保存期間を経て消去されます。その間にこのデータはテクロボくんLLMの学習に利用されます。個人を特定できるような内容は人の手で弾きますが、これに関連するトラブルが発生した場合、TECH☆TECHおよびテクロボくん開発チームは何ら責任を負いません。来場者の声は、実機とサーバーの間の閉じた通信内で扱います。Webで調べるときは、検索する言葉だけを外部の検索サービス（Tavily）に送信します。テクロボくんと会話をする場合、このデータ保護規約と免責事項に同意するものとみなします。」「※テクロボくんはAIであり、間違ったこと、ポンコツなこと、失礼なことを言うことがあります。」。READMEはT12-2でこれを元に書く
-- [ ] T12-2 【エージェント】READMEとGitHubのAbout欄の文案を書き直す（会場と自宅の構成、外部に送るもの、会話の記録、コード署名がないこと）。`CONTRIBUTING.md`の古い記述を直す
+- [x] T12-2 【エージェント】READMEとGitHubのAbout欄の文案を書き直す（会場と自宅の構成、外部に送るもの、会話の記録、コード署名がないこと）。`CONTRIBUTING.md`の古い記述を直す
   - 依存: T12-1
+  - 実施: Sonnet・?
+  - メモ: READMEはv8の構成（会場の機体・自宅のバックエンドPC・Cloudflareの名前付きトンネル・Tavily）で書き直した。声は自宅のPCの中だけで処理し、Cloudflareは中継のみ、外部に送るのは検索語（Tavily）だけと書いた。T12-1の文言（3か月以下の保存・学習への利用・免責・AIの注意）は注意事項に取り込んだ。スクリーンショットは撮っていない（`docs/images/`はない）。CONTRIBUTING.mdは、本番とLANの書き分け、PWAのflagsの手順の位置づけ、会話ログの掲示の書き方、リリースの版番号（`v{バージョン}`）を直した。バージョンの振り直しはT12-3。About欄の文案（設定はユーザー）：説明文「Talking mascot robot for the TECH☆TECH exhibition booth. It listens through its own microphone, replies with voice, facial expressions and subtitles, and searches the web when it needs facts.」、トピック `robot` `mascot` `tauri` `typescript` `bun` `whisper-cpp` `llama-cpp` `voicevox` `cloudflare-tunnel`、Websiteは空
 - [ ] T12-3 【エージェント】2.0.0のリリース準備をする（`CHANGELOG.md`、バージョン（ランチャーを含む）、`timeline.md`、機体アプリとランチャーの`tauri build`の確認）。あわせて、バージョンを振り直す（SPEC v9の7節）：`CHANGELOG.md`の`0.1.0`を`1.0.0`（メイカーズ版）に書き換え、`timeline.md`に訂正の行を追記し（過去の行は書き換えない）、タグを打つコミットの候補（`nid-techtech/tekurobokun-lite`の`v0.1.0`、このリポジトリの`v1.0.0`・`v2.0.0`）を出す。コミットメッセージとコマンドの提示で停止する（タグはユーザーが打つ）
   - 依存: T12-2
   - メモ: v9で0.2.0を2.0.0にし、振り直しを足した

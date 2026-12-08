@@ -4,6 +4,8 @@
 // 登録（S02g）：QRから読んだ公開URLとコードでpairを送る。接続先が違えば、その接続先につなぎ直してから送る。
 // pairedを受けたら、接続先とトークンを保存し、同じ接続でhelloを送り直す。
 // 無効・無効化済みのトークンでauth_requiredを受けたら、トークンを消す（接続先は残す）。
+// helloの版が食い違って（protocol_mismatch）切られたら、再接続をやめる（版の食い違いは再接続で直らない。
+// 機体はS02eの眠っている顔のまま）。別の接続先のQRを読んだときだけ、つなぎ直す。
 
 import {
   PROTOCOL_VERSION,
@@ -51,6 +53,8 @@ export class RobotLink {
   private pendingPair: { url: string; code: string } | null = null;
   /** 断られたコード。QRを見せ続けられても送り直さない（失敗の制限に数えられないよう） */
   private readonly rejectedCodes = new Set<string>();
+  /** protocol_mismatchを受けた（再接続しない）。期待された版 */
+  private mismatchExpected: number | null = null;
   private readonly createSocket: (url: string) => SocketLike;
   private readonly setTimer: (fn: () => void, ms: number) => void;
 
@@ -65,6 +69,11 @@ export class RobotLink {
 
   get connected(): boolean {
     return this.ws?.readyState === OPEN;
+  }
+
+  /** protocol_mismatchで切られ、再接続をやめているか。期待された版（なければnull） */
+  get protocolMismatch(): number | null {
+    return this.mismatchExpected;
   }
 
   /** いまの接続先（表示用） */
@@ -117,6 +126,7 @@ export class RobotLink {
       previous.close();
     }
     this.currentUrl = url;
+    this.mismatchExpected = null;
     let ws: SocketLike;
     try {
       ws = this.createSocket(url);
@@ -160,6 +170,12 @@ export class RobotLink {
       this.rejectedCodes.add(this.pendingPair.code);
       this.pendingPair = null;
     }
+    if (message.type === "protocol_mismatch") {
+      this.mismatchExpected = message.expected;
+      console.error(
+        `[link] protocol mismatch: this app speaks ${PROTOCOL_VERSION}, the backend expects ${message.expected}`,
+      );
+    }
     if (message.type === "auth_required" && message.reason !== "missing") {
       this.credentials.clearToken();
     }
@@ -179,7 +195,10 @@ export class RobotLink {
   private retryLater(generation: number): void {
     this.setTimer(() => {
       const url = this.currentUrl;
-      if (generation === this.generation && url !== null) this.open(url);
+      if (generation !== this.generation || url === null) return;
+      // 版の食い違いは再接続で直らないため、つなぎ直さない。
+      if (this.mismatchExpected !== null) return;
+      this.open(url);
     }, this.retryMs);
     this.retryMs = Math.min(this.retryMs * 2, RETRY_MAX_MS);
   }

@@ -509,7 +509,7 @@ Phaseの推奨: Sonnet・high以上
 
 ## Phase 13: Workersへの土台（スタブで全体が動く）
 Phaseの推奨: Opus・high以上
-引き継ぎ: T13-1〜T13-4は完了（`bun run check`通過）。次はT13-5（`wrangler dev`は`bun run backend:dev`。登録は`TEKUROBO_ADMIN_URL`を向けた`bun run admin pair`・`exchange`。LANから試すときは`--ip`と`publicUrl`の上書きが要る）。`CONTRIBUTING.md`はまだv8の手順（T13-7で書き直す）。Bunのbackend・ランチャー・CLIは、v8の振る舞いのまま型だけv9に合わせてある（T13-1のメモ）。`health.tts`は文字列なので、真偽で判定しない（`=== "down"`）
+引き継ぎ: T13-1〜T13-5は完了（`bun run check`通過）。次はT13-6（Bunの`Server`・起動の入口・`--stub`・ファイルの保存をなくす。`config/backend.*.json`の残りの項目を`vars`へ。LANから試すときは`bun run backend:dev --ip 0.0.0.0 --var publicUrl:http://{LANのIP}:8787`）。`CONTRIBUTING.md`はまだv8の手順（T13-7で書き直す）。Bunのbackend・ランチャー・CLIは、v8の振る舞いのまま型だけv9に合わせてある（T13-1のメモ）。`health.tts`は文字列なので、真偽で判定しない（`=== "down"`）
 - [x] T13-1 【エージェント】`packages/protocol`をv9の形にする（imple 4節）：整数の`PROTOCOL_VERSION`（`1`）を置き、`hello`で送る。食い違えば`protocol_mismatch`を返して切断する。返事に`gesture`、ログの行に聞き流しの印と出典を足す。`Health`を`stt`・`llm`・`tts`・`search`と機体の接続にし、ttsの状態（稼働中・起動中・休止）を足す。管理用APIの型をv9の一覧にする（正副のLLMとランチャーのハートビートの型は消す）。検証関数と単体テストも直す
   - 依存: T12-3
   - メモ: 2.0.0のタグを打ってから着手する
@@ -528,9 +528,11 @@ Phaseの推奨: Opus・high以上
   - 依存: T13-3
   - 実施: Opus・high
   - メモ: 入口（`worker/index.ts`）で、`/admin/api/*`・`/admin/events`について、Originが別のホストの要求を断り（Accessの確認を外した開発機でも、別のサイトから呼ばせないため）、AccessのJWTを確かめてから`RobotHub`へ渡す（`run_worker_first`に足した）。公式ドキュメントで確かめた点：ヘッダーは`Cf-Access-Jwt-Assertion`、公開鍵は`{teamDomain}/cdn-cgi/access/certs`、RS256、`iss`はチームのドメイン、`aud`は配列でAUDタグを含む。ドキュメントのWorkerの例と同じ`jose` 6.3.0（`createRemoteJWKSet`・`jwtVerify`）で確かめる（`worker/access.ts`）。`vars.access`の初期値は`enabled: true`・`teamDomain`と`aud`は空（空のまま有効なら500ですべて断る。Phase 18で入れる）。`wrangler dev`は`bun run backend:dev`が`--var 'access:{"enabled":false}'`で確認を外す（`--var`の値は文字列で届くため、`vars`のオブジェクトの項目はJSONの文字列も読む）。HTTPは`worker/admin_api.ts`、`/admin/events`はDOがタグ`admin`で受け（機体・consoleはタグ`device`）、状態とできごと（`paired`・`unpaired`・`reset`・`input_source`・`mic`・`gesture`・`robot_connected`・`robot_disconnected`・`tts_starting`・`tts_running`・`service_down`・`service_up`）を流す。身振りの停止は`state`表に保存し、`status.gestureEnabled`に出す（`SessionOptions.gestureEnabled`を足した）。声を起こす：稼働中・起動中なら何もせず、落ちていれば起動中→稼働中（スタブは1.5秒）、失敗なら`down`。会話ログの書き出しは`application/jsonl`の添付ファイル。CLIは接続先を`TEKUROBO_ADMIN_URL`（既定`http://127.0.0.1:8787`）、Accessのサービストークンを`TEKUROBO_ACCESS_CLIENT_ID`・`_SECRET`で渡し、`gesture`・`wake`・`logs`を足した（Bunのbackendの管理用API（8788）には向かなくなった）。`OperatorConsole`を消し、Bunのbackendのスタブの停止の切り替えはなくなった（T13-6でBunの起動ごと消す）。`wrangler dev`で確かめた：CLIの全コマンド、`/admin/events`の流れ、無効化での切断（4001）、別のサイトからの要求の403、確認を有効にしたときのJWTなし401・不正なJWT 403。`CONTRIBUTING.md`の管理用APIとCLIの節はT13-7で書き直す
-- [ ] T13-5 【エージェント】機体の`RobotLink`とconsoleの`Link`をv9のprotocolにする：接続先をWorkersのURL（WSS。開発機は`wrangler dev`のLANのアドレス）にし、`hello`で`PROTOCOL_VERSION`を送り、`protocol_mismatch`で機体はS02e、consoleはS01fにする。`health`の形の変更に合わせる。consoleのビルドの出力をWorkersの静的配信に載せる
+- [x] T13-5 【エージェント】機体の`RobotLink`とconsoleの`Link`をv9のprotocolにする：接続先をWorkersのURL（WSS。開発機は`wrangler dev`のLANのアドレス）にし、`hello`で`PROTOCOL_VERSION`を送り、`protocol_mismatch`で機体はS02e、consoleはS01fにする。`health`の形の変更に合わせる。consoleのビルドの出力をWorkersの静的配信に載せる
   - 依存: T13-4
   - 画面: S01f, S02e
+  - 実施: Opus・high
+  - メモ: helloの版の送信と`health`の新しい形への対応はT13-1で済んでいた（`judging`は待機、`tts`は`down`だけ眠る。facialのテストあり）。機体の`RobotLink`とconsoleの`Link`は、`protocol_mismatch`を受けたら再接続をやめ（`protocolMismatch`で期待された版を返す）、機体は切断と同じS02e、consoleはS01fのままにする。機体は別の接続先のQRを読んだときだけつなぎ直す。機体のデバッグ表示に`protocol`を足した。consoleの`Link`に接続とタイマーの差し替えを足し、単体テスト（`link.test.ts`）を作った。接続先は、consoleは配信元と同じホストの`/ws`（httpsならwss）、機体はQRの`publicUrl`から（`wsUrlFor`。httpsならwss）で、どちらもv8のままでよかった。`wrangler.jsonc`の`build`で、`wrangler dev`・`deploy`の前にconsoleをビルドし、`wrangler dev`の間は`apps/console/src`の変更でビルドし直す（assetsは`../console/dist`）。機体アプリのCSPは`null`でWSSを妨げない。確かめた：`bun run backend:dev --ip 0.0.0.0 --var publicUrl:http://{LANのIP}:8790`で、consoleのビルドと配信、QRの公開URL、`RobotLink`でのQRの値からの登録→`welcome`・`status`（LANのアドレス）。実機での確かめはW13-3
 - [ ] T13-6 【エージェント】Bunの`Server`・起動の入口・`--stub`の起動・`data/`と`logs/`へのファイルの保存をなくし、`config/backend.*.json`の項目を`wrangler.jsonc`の`vars`へ移す（imple 6節）。v8の外部サービスの実装（llama-server・`whisper-server`・Tavily）と比較スクリプトは、Phase 14で置き換えるまで、checkコマンドが通る形で残す
   - 依存: T13-5
 - [ ] T13-7 【エージェント】`CONTRIBUTING.md`の開発の手順を`wrangler dev`にする（スタブでの起動、LANから機体とconsoleをつなぐ方法、管理用のCLI、Accessの確認を外す設定）

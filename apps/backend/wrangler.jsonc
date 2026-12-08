@@ -10,7 +10,13 @@
     "bindings": [{ "name": "ROBOT_HUB", "class_name": "RobotHub" }]
   },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["RobotHub"] }],
-  // consoleのビルド成果物（bun run console:build）。WebSocketと管理用APIだけ先にWorkerを通す
+  // consoleのビルド。wrangler dev・deployの前に走らせ、consoleのsrcが変わったら（wrangler devの間）ビルドし直す
+  "build": {
+    "command": "bun run --filter @tekurobokun/console build",
+    "cwd": "../..",
+    "watch_dir": "../console/src"
+  },
+  // consoleのビルド成果物を静的配信する。WebSocketと管理用APIだけ先にWorkerを通す
   "assets": {
     "directory": "../console/dist",
     "binding": "ASSETS",

@@ -21,6 +21,7 @@ import { VoiceCapture } from "./voice/VoiceCapture";
 
 // 機体アプリ：バックエンドから届くstatus・speechだけで顔と音声を決める（表示と音声再生だけの薄いクライアント）。
 // 未登録（接続先かトークンがない・断られた）なら、登録の画面（S02g）でQRを読む。
+// helloの版がバックエンドと食い違ったら（protocol_mismatch）、再接続せずに眠っている顔（S02e）のままにする。
 // 入力元が機体のマイクのときは、VoiceCaptureで聞き、1発話をWAVで送る（文字にするのはバックエンド）。
 // 走行（DriveStateMachine・シリアル通信）と音声スロット（数字キーでの再生）は、この版では配線しない。
 // コードは今後の版のために残す。
@@ -152,6 +153,12 @@ const link = new RobotLink(credentials, {
         stopAudio();
         updateFace();
         return;
+      case "protocol_mismatch":
+        // 版が食い違った（RobotLinkは再接続しない）。切断と同じく眠っている顔（S02e）のままにする。
+        state.status = null;
+        stopAudio();
+        updateFace();
+        return;
       case "pair_failed":
         state.pairMessage = "expired";
         updateCaption();
@@ -231,6 +238,10 @@ function buildDebugSnapshot(): DebugSnapshot {
     params: {
       backend: link.url ?? "-",
       paired: String(link.paired),
+      protocol:
+        link.protocolMismatch === null
+          ? "ok"
+          : `mismatch (backend expects ${link.protocolMismatch})`,
       connected: String(state.connected),
       session: state.status?.session ?? "-",
       input: state.status

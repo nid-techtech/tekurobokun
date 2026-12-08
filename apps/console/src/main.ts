@@ -3,6 +3,7 @@
 // turn_search_done・history_clearedだけで決める。
 // 未登録（auth_required）ならS01iの登録コードの入力、つながらない・LLMかVOICEVOXが応答しないときはS01f、
 // 別の端末が有効なときはS01gの全面の案内を出し、状況が戻れば自動で元の表示に戻る（再接続はLinkが続ける）。
+// helloの版がバックエンドと食い違ったら（protocol_mismatch）、S01fのまま再接続しない（ページを読み直して直す）。
 // 入力元が機体のマイクのときは、ログの表示だけにする（S01h。入力欄とキーボードを出さない）。
 
 import "./styles.css";
@@ -129,6 +130,10 @@ function onMessage(message: ServerMessage): void {
   switch (message.type) {
     case "auth_required":
       state.unpaired = true;
+      break;
+    case "protocol_mismatch":
+      // 版が食い違った（Linkは再接続しない）。切断と同じくS01fのままにする。
+      state.status = null;
       break;
     case "pair_failed":
       pairForm.failed();

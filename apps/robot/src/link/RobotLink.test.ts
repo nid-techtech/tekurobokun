@@ -233,4 +233,28 @@ describe("RobotLink", () => {
     sockets[0]?.receive({ type: "auth_required", reason: "invalid" });
     expect(link.paired).toBe(false);
   });
+
+  test("protocol_mismatchで切られたら再接続しない。登録（接続先とトークン）は残す", () => {
+    const { link, sockets, timers, messages } = setup();
+    link.connect();
+    sockets[0]?.open();
+    sockets[0]?.receive({ type: "protocol_mismatch", expected: PROTOCOL_VERSION + 1 });
+    sockets[0]?.drop();
+    expect(messages.at(-1)).toEqual({ type: "protocol_mismatch", expected: PROTOCOL_VERSION + 1 });
+    expect(link.protocolMismatch).toBe(PROTOCOL_VERSION + 1);
+    for (const t of timers) t.fn();
+    expect(sockets).toHaveLength(1);
+    expect(link.paired).toBe(true);
+  });
+
+  test("protocol_mismatchのあとでも、別の接続先のQRならつなぎ直す", () => {
+    const { link, sockets } = setup();
+    link.connect();
+    sockets[0]?.open();
+    sockets[0]?.receive({ type: "protocol_mismatch", expected: PROTOCOL_VERSION + 1 });
+    sockets[0]?.drop();
+    link.pair("http://192.168.0.20:8787", "ABCD-EFGH");
+    expect(sockets[1]?.url).toBe("ws://192.168.0.20:8787/ws");
+    expect(link.protocolMismatch).toBeNull();
+  });
 });

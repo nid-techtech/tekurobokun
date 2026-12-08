@@ -8,3 +8,5 @@
 - 261121012332 プランアセット v7：音声認識をローカルのwhisper.cppにし、実機の検証を各Phaseへ移す（claude.aiの改訂版を取り込み） ← development/261121005459_change_stt_whisper.md
 - 261121065309 プランアセット v8：無音・雑音をwhisper-serverのVADと認識の確からしさで捨てる、履帯での走行をスコープから外す（Phase 9を廃止） ← development/261121064523_change_stt_discard_no_drive.md
 - 261208173727 プランアセット v9 → System 3.0.0：バックエンドをCloudflareに移す（claude.aiの改訂版を取り込み。公開ホスト名をtekuroboapiにし、返事の形式の書き間違いを直した。Phase 10の残りとPhase 11を廃止し、OSC版2.0.0のあとにPhase 13〜19を置く） ← development/261208172543_change_cloudflare.md
+- 261208181659 訂正：261116150319の「リリース準備 0.1.0」は、バージョンの振り直しで1.0.0（メイカーズ版）になった。0.1.0はヘボコン版（tekurobokun-lite）に付ける（SPEC v9の7節）← CHANGELOG.md
+- 261208181659 リリース準備 2.0.0（OSC版。プランアセット v8の構成。v9は取り込み済みで、2.0.0のあとに着手する）← CHANGELOG.md

@@ -14,14 +14,14 @@
     },
     "apps/backend": {
       "name": "@tekurobokun/backend",
-      "version": "0.1.0",
+      "version": "2.0.0",
       "dependencies": {
         "@tekurobokun/protocol": "workspace:*",
       },
     },
     "apps/console": {
       "name": "@tekurobokun/console",
-      "version": "0.1.0",
+      "version": "2.0.0",
       "dependencies": {
         "@tekurobokun/i18n": "workspace:*",
         "@tekurobokun/protocol": "workspace:*",
@@ -33,7 +33,7 @@
     },
     "apps/launcher": {
       "name": "@tekurobokun/launcher",
-      "version": "0.1.0",
+      "version": "2.0.0",
       "dependencies": {
         "@tauri-apps/api": "^2.12",
         "@tekurobokun/i18n": "workspace:*",
@@ -48,7 +48,7 @@
     },
     "apps/robot": {
       "name": "@tekurobokun/robot",
-      "version": "0.1.0",
+      "version": "2.0.0",
       "dependencies": {
         "@ricky0123/vad-web": "^0.0.31",
         "@tauri-apps/api": "^2.12",
@@ -67,7 +67,7 @@
     },
     "packages/i18n": {
       "name": "@tekurobokun/i18n",
-      "version": "0.1.0",
+      "version": "2.0.0",
       "devDependencies": {
         "@inlang/paraglide-js": "~2.29.3",
         "@inlang/plugin-message-format": "4.6.0",
@@ -75,11 +75,11 @@
     },
     "packages/protocol": {
       "name": "@tekurobokun/protocol",
-      "version": "0.1.0",
+      "version": "2.0.0",
     },
     "packages/theme": {
       "name": "@tekurobokun/theme",
-      "version": "0.1.0",
+      "version": "2.0.0",
     },
   },
   "packages": {

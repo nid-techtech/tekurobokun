@@ -3,6 +3,11 @@ node_modules/
 dist/
 *.tsbuildinfo
 
+# Wrangler（wrangler typesの生成物、wrangler devの作業用、開発機の秘密の値）
+apps/backend/worker-configuration.d.ts
+apps/backend/.wrangler/
+apps/backend/.dev.vars
+
 # 機体アプリ・ランチャー（Tauri）のビルド成果物
 apps/robot/src-tauri/target/
 apps/launcher/src-tauri/target/

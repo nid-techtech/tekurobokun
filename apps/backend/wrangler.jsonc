@@ -1,0 +1,45 @@
+// tekurobokunのWorker（imple 3節・6節）。会話の中身はsrc/core、Workerの入口とRobotHubはsrc/worker。
+// 秘密でない設定はvars、秘密の値（Phase 14のANTHROPIC_API_KEY）はSecrets（開発機は.dev.vars）に置く。
+// 音声認識・LLM・声は、Phase 13ではスタブだけ（APIキーなしで`wrangler dev`で動く）。
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "tekurobokun",
+  "main": "src/worker/index.ts",
+  "compatibility_date": "2026-12-01",
+  "durable_objects": {
+    "bindings": [{ "name": "ROBOT_HUB", "class_name": "RobotHub" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["RobotHub"] }],
+  // consoleのビルド成果物（bun run console:build）。/wsだけ先にWorkerを通す
+  "assets": {
+    "directory": "../console/dist",
+    "binding": "ASSETS",
+    "not_found_handling": "none",
+    "run_worker_first": ["/ws"]
+  },
+  "vars": {
+    // QRに入れる公開URL（末尾の / なし）。開発機は http://{LANのIP}:8787
+    "publicUrl": "http://localhost:8787",
+    "inputSources": { "consoles": ["tablet", "phone"], "active": "robot" },
+    "pairing": { "codeTtlMs": 60000, "maxFailures": 5, "failureWindowMs": 60000, "lockMs": 300000 },
+    "stt": { "provider": "stub" },
+    "llm": { "provider": "stub" },
+    "tts": { "provider": "stub" },
+    "dialogue": { "questionLoopThreshold": 2 },
+    "session": { "idleResetMs": 90000 },
+    // 会話ログを残す日数（これより古い行は1日1回alarmで消す）
+    "retention": { "days": 90 },
+    "console": {
+      "autosendMs": 3000,
+      "fontSizePx": 18,
+      "bottomInsetPx": 0,
+      "prompt": { "user": "user", "host": "nid-techtech", "dir": "~/makers" }
+    },
+    // 話し中のタイムアウトの余裕（送った音声の長さの合計に足す）
+    "speakingGraceMs": 5000,
+    // 失敗で落としたサービスの状態を戻すまでの時間（Phase 14のServiceHealthで置き換える）
+    "healthRetryMs": 5000,
+    // 入力ページに送る表示用の履歴の件数
+    "historyDisplayTurns": 50
+  }
+}

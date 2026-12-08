@@ -3,5 +3,6 @@
   "compilerOptions": {
     "types": ["bun"]
   },
-  "include": ["src"]
+  "include": ["src"],
+  "exclude": ["src/worker/index.ts", "src/worker/robot_hub.ts"]
 }

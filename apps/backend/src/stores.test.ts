@@ -2,14 +2,24 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { bunSql } from "./bun_sql.ts";
 import { type ClearEntry, ConversationLog, type LogEntry } from "./core/conversation_log.ts";
 import type { DeviceRecord } from "./core/device_auth.ts";
 import { MemoryDeviceStore, MemoryLogStore, MemoryUsageStore } from "./core/memory.ts";
 import type { DeviceStore, LogStore, UsageStore } from "./core/runtime.ts";
 import { FileDeviceStore, FileLogStore, FileUsageStore, logFileName } from "./file_store.ts";
+import {
+  migrate,
+  SqlDeviceStore,
+  type SqlExec,
+  SqlLogStore,
+  SqlStateStore,
+  SqlUsageStore,
+} from "./worker/sql_store.ts";
 
-// 保存の実装（メモリ・ファイル）が、core/runtime.tsのインターフェースのとおりに振る舞うか。
-// 後半は、ファイルの実装だけの振る舞い（v8のファイルの形）。
+// 保存の実装（メモリ・ファイル・SQLite）が、core/runtime.tsのインターフェースのとおりに振る舞うか。
+// SQLiteは、Durable ObjectのSQL APIと同じ形をbun:sqliteで作って確かめる（bun_sql.ts）。
+// 後半は、ファイルの実装だけの振る舞い（v8のファイルの形）と、SQLiteの実装だけの振る舞い。
 
 const dirs: string[] = [];
 afterAll(() => {
@@ -51,9 +61,17 @@ const entry = (at: string, input = "x"): LogEntry => ({
 });
 const clear = (at: string): ClearEntry => ({ kind: "history_cleared", at, reason: "idle" });
 
+/** 表を作ったSQLite（メモリ） */
+function sqlite(): SqlExec {
+  const sql = bunSql();
+  migrate(sql);
+  return sql;
+}
+
 const deviceStores: [string, () => DeviceStore][] = [
   ["MemoryDeviceStore", () => new MemoryDeviceStore()],
   ["FileDeviceStore", () => new FileDeviceStore(join(tempDir(), "data", "devices.json"))],
+  ["SqlDeviceStore", () => new SqlDeviceStore(sqlite())],
 ];
 for (const [name, make] of deviceStores) {
   describe(`${name}（DeviceStore）`, () => {
@@ -93,6 +111,7 @@ for (const [name, make] of deviceStores) {
 const usageStores: [string, () => UsageStore][] = [
   ["MemoryUsageStore", () => new MemoryUsageStore()],
   ["FileUsageStore", () => new FileUsageStore(join(tempDir(), "data", "usage.json"))],
+  ["SqlUsageStore", () => new SqlUsageStore(sqlite())],
 ];
 for (const [name, make] of usageStores) {
   describe(`${name}（UsageStore）`, () => {
@@ -112,6 +131,7 @@ for (const [name, make] of usageStores) {
 const logStores: [string, () => LogStore][] = [
   ["MemoryLogStore", () => new MemoryLogStore()],
   ["FileLogStore", () => new FileLogStore(join(tempDir(), "logs"))],
+  ["SqlLogStore", () => new SqlLogStore(sqlite())],
 ];
 for (const [name, make] of logStores) {
   describe(`${name}（LogStore）`, () => {
@@ -333,5 +353,34 @@ describe("FileLogStore（ファイル）", () => {
     expect(
       new ConversationLog({ store: new FileLogStore(join(dir, "missing")), clock }).loadRecent(50),
     ).toEqual([]);
+  });
+});
+
+describe("SQLiteの保存（SQLiteだけ）", () => {
+  test("表を作り直しても（2回目のmigrate）、保存した行は残る", () => {
+    const sql = sqlite();
+    new SqlDeviceStore(sql).put(record());
+    new SqlLogStore(sql).append(entry("2026-11-14T10:00:00.000+09:00"));
+    migrate(sql);
+    expect(new SqlDeviceStore(sql).list()).toEqual([record()]);
+    expect(new SqlLogStore(sql).count()).toBe(1);
+  });
+
+  test("会話ログの行は、書いたままのJSONで書き出す（ConversationLogで読み戻せる）", () => {
+    const store = new SqlLogStore(sqlite());
+    const log = new ConversationLog({
+      store,
+      clock: { now: () => Date.parse("2026-11-14T12:00:00.000+09:00") },
+    });
+    log.append(entry("2026-11-14T10:00:00.000+09:00", "こんにちは"));
+    expect(log.loadRecent(5).map((t) => t.text)).toEqual(["こんにちは"]);
+  });
+
+  test("状態はJSONで保存し、同じキーは置き換える。ないキーはundefined", () => {
+    const state = new SqlStateStore(sqlite());
+    expect(state.get("sources")).toBeUndefined();
+    state.put("sources", { active: "robot", micPaused: false });
+    state.put("sources", { active: "tablet", micPaused: true });
+    expect(state.get("sources")).toEqual({ active: "tablet", micPaused: true });
   });
 });

@@ -3,7 +3,7 @@
 // 実行環境（Bun・Workers）のAPIを直接呼ばない。coreは`tsconfig.core.json`（Bunの型なし）でも型検査を通す。
 //
 // 実装：Web標準の関数で書けるもの（時計・乱数・タイマー）はこのファイル。保存は、メモリ（memory.ts。テスト）、
-// Bunのファイル（../file_store.ts。T13-6でなくす）、Durable ObjectのSQLite（T13-3）。
+// Bunのファイル（../file_store.ts。T13-6でなくす）、Durable ObjectのSQLite（../worker/sql_store.ts）。
 
 import type { Usage } from "@tekurobokun/protocol";
 import type { LogLine } from "./conversation_log.ts";

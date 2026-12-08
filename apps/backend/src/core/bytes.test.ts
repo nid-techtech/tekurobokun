@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
-import { randomUuid, sha256Hex, toBase64, toBase64Url, toHex } from "./bytes.ts";
+import { fromBase64, randomUuid, sha256Hex, toBase64, toBase64Url, toHex } from "./bytes.ts";
 import { cryptoRandom } from "./runtime.ts";
 
 /** 0〜255を繰り返すn バイト */
@@ -28,7 +28,7 @@ describe("sha256Hex", () => {
   });
 });
 
-describe("toHex・toBase64・toBase64Url", () => {
+describe("toHex・toBase64・toBase64Url・fromBase64", () => {
   test("Bufferと同じ（大きなWAVの長さを含む）", () => {
     for (const n of [0, 1, 2, 3, 31, 32, 33, 0x2000, 0x2001, 200_000]) {
       const bytes = ramp(n);
@@ -36,6 +36,7 @@ describe("toHex・toBase64・toBase64Url", () => {
       expect(toHex(bytes)).toBe(buf.toString("hex"));
       expect(toBase64(bytes)).toBe(buf.toString("base64"));
       expect(toBase64Url(bytes)).toBe(buf.toString("base64url"));
+      expect(fromBase64(buf.toString("base64"))).toEqual(bytes);
     }
   });
 });
@@ -46,5 +47,11 @@ describe("randomUuid", () => {
     expect(randomUuid({ bytes: (n) => new Uint8Array(n).fill(0xff) })).toMatch(pattern);
     expect(randomUuid({ bytes: (n) => new Uint8Array(n) })).toMatch(pattern);
     for (let i = 0; i < 50; i++) expect(randomUuid(cryptoRandom)).toMatch(pattern);
+  });
+});
+
+describe("fromBase64", () => {
+  test("base64でなければ例外", () => {
+    expect(() => fromBase64("!!")).toThrow();
   });
 });

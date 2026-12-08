@@ -112,6 +112,9 @@ export type SessionOptions = {
   log?: (line: string) => void;
 };
 
+/** 休止から戻すための履歴（JSONにできる形）。 */
+export type SessionSnapshot = { turns: Turn[]; llmTurnIds: string[] };
+
 export type UtteranceResult =
   | "accepted"
   | "empty"
@@ -473,6 +476,30 @@ export class ConversationSession {
     this.turns = [];
     this.llmTurnIds.clear();
     for (const turn of turns) this.push(structuredClone(turn));
+  }
+
+  /**
+   * 休止から戻すための履歴（表示用の履歴と、そのうちLLMに渡す発言のid）。
+   * Durable Objectが休止する（メモリを捨てる）前に保存し、戻ったときにrestoreSnapshotで戻す。
+   */
+  snapshot(): SessionSnapshot {
+    return {
+      turns: this.history(),
+      llmTurnIds: this.turns.filter((t) => this.llmTurnIds.has(t.id)).map((t) => t.id),
+    };
+  }
+
+  /**
+   * snapshotで保存した履歴を戻す（LLMに渡す発言も戻す）。状態は待機中のまま。
+   * LLMに渡す発言があれば、戻した時点から数えて履歴を区切るタイマーをかける
+   * （区切りのタイマーが動いている間は休止しないため、戻るのは、再起動などで捨てられたときだけ）。
+   */
+  restoreSnapshot(snapshot: SessionSnapshot): void {
+    this.restoreHistory(snapshot.turns);
+    for (const id of snapshot.llmTurnIds) {
+      if (this.turns.some((t) => t.id === id)) this.llmTurnIds.add(id);
+    }
+    if (this.state === "idle") this.armIdleReset();
   }
 
   /**

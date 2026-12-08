@@ -13,6 +13,7 @@
     "check": "bun scripts/check.ts",
     "backend": "bun apps/backend/src/index.ts",
     "backend:stub": "bun apps/backend/src/index.ts --stub",
+    "backend:dev": "bun run --filter @tekurobokun/backend dev",
     "admin": "bun scripts/admin.ts",
     "console:dev": "bun run --filter @tekurobokun/console dev",
     "console:build": "bun run --filter @tekurobokun/console build",

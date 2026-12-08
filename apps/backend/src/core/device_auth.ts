@@ -5,7 +5,8 @@
 // - トークン：32バイトの乱数（base64url）。保存するのはSHA-256だけ
 // - 失敗の制限：接続元ごとに、failureWindowMsの間にmaxFailures回失敗したら、lockMsの間受け付けない
 //
-// 時計・乱数・端末の保存（DeviceStore）は受け取る（runtime.ts）。登録コードと失敗の記録はメモリだけに持つ。
+// 時計・乱数・端末の保存（DeviceStore）は受け取る（runtime.ts）。登録コードと失敗の記録はメモリに持ち、
+// 休止から戻すときはpairingState・restorePairingStateで保存・復元する（呼び出し側が保存する）。
 
 import {
   type Device,
@@ -92,6 +93,14 @@ export function randomCode(random: Random): string {
 }
 
 type Failures = { times: number[]; lockedUntil: number };
+
+/** 登録コードと失敗の記録（休止から戻すため。JSONにできる形）。 */
+export type PairingState = {
+  current: { code: string; expiresAt: number } | null;
+  /** 古い順 */
+  past: [string, "expired" | "used"][];
+  failures: [string, Failures][];
+};
 
 export class DeviceAuth {
   private current: { code: string; expiresAt: number } | null = null;
@@ -204,6 +213,27 @@ export class DeviceAuth {
         registeredAt: r.registeredAt,
         connected: isConnected(r.id),
       }));
+  }
+
+  /**
+   * 登録コードと失敗の記録（メモリだけに持つもの）。Durable Objectが休止する（メモリを捨てる）前に
+   * 保存し、戻ったときにrestorePairingStateで戻す。
+   */
+  pairingState(): PairingState {
+    return structuredClone({
+      current: this.current,
+      past: [...this.past],
+      failures: [...this.failures],
+    });
+  }
+
+  restorePairingState(state: PairingState): void {
+    const copy = structuredClone(state);
+    this.current = copy.current;
+    this.past.clear();
+    for (const [code, kind] of copy.past) this.past.set(code, kind);
+    this.failures.clear();
+    for (const [origin, f] of copy.failures) this.failures.set(origin, f);
   }
 
   private remember(code: string, kind: "expired" | "used"): void {

@@ -254,9 +254,11 @@
   - メモ: CIはsuccess（https://github.com/nid-techtech/tekurobokun/actions/runs/48028958230）
 
 ## Phase 13: Workersへの土台（スタブで全体が動く）
-- [ ] W13-1 【エージェント】checkコマンドが通る
+- [x] W13-1 【エージェント】checkコマンドが通る
   - 推奨: Sonnet・low以上
   - 依存: T13-7
+  - 実施: Sonnet・low
+  - メモ: `bun run check`が全部通った（i18nのコンパイル・tsc・Biome・bun test・i18n・トークン）
 - [ ] W13-2 【エージェント】`wrangler dev`（スタブ）で、結合を確かめる：登録コードの発行とトークンへの交換（60秒・1回限り）、端末の無効化で接続が切れること、失敗の制限（`CF-Connecting-IP`）、consoleの文字での会話と機体の`voice`での会話（スタブ）、90秒の無音での履歴の区切り、`RobotHub`が休止から戻っても端末・入力元・履歴が保たれること、`PROTOCOL_VERSION`の食い違いで切断されること、Accessの確認を有効にしたときJWTのない管理用APIが拒まれること、会話ログの書き出しと3か月より古い行の削除（時刻を注入した単体テスト）
   - 依存: W13-1
 - [ ] W13-3 【ユーザー】開発機の`wrangler dev`に、機体アプリとタブレット・スマホのconsoleをLANでつなぎ、QRとコードで登録でき、スタブで会話できることを確かめる

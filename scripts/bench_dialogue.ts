@@ -7,10 +7,10 @@
 //
 //   --only    general（ふつうの質問）・search（検索の判断）・self（自己認識）・scripts（台本）。既定はすべて
 //   --search  台本で検索語が出たときの2回目に渡す結果。none（既定）は検索の失敗として問い合わせる。
-//             stubは決まった抜粋、tavilyは実際に検索する（data/usage.jsonの回数に数える）
+//             stubは決まった抜粋、tavilyは実際に検索する（回数は1回の実行の中だけで数える）
 //   --no-model-check  読み込み中のモデルを確かめない
 //
-// 接続先と質問は config/bench.default.json（config/bench.local.json で上書き）。
+// 接続先と質問は config/bench.default.json（config/bench.local.json で上書き）。接続先の既定の値と検索の設定は、その services。
 // 接続先ごとに baseUrl・model のほか、jsonSchema・maxTokens・temperature・contextTurns を変えられる。
 // llama-serverの/v1/modelsのidに、接続先のmatch（なければmodel）が含まれなければ、そのモデルは
 // 読み込まれていないものとして飛ばす（1つのllama-serverでモデルを入れ替えて流すため。開発機にないモデルも飛ぶ）。
@@ -20,7 +20,7 @@ import { mkdirSync } from "node:fs";
 import type { Emotion, Turn } from "@tekurobokun/protocol";
 import {
   type LlmConfig,
-  loadBackendConfig,
+  loadBenchServices,
   loadJsonConfig,
   loadPersona,
   REPO_ROOT,
@@ -31,7 +31,6 @@ import { systemClock } from "../apps/backend/src/core/runtime.ts";
 import { parseFirstReply } from "../apps/backend/src/dialogue/engine.ts";
 import { LlamaDialogueEngine } from "../apps/backend/src/dialogue/llama.ts";
 import { loadPromptSet } from "../apps/backend/src/dialogue/prompt_files.ts";
-import { FileUsageStore } from "../apps/backend/src/file_store.ts";
 import type { SearchResult, WebSearcher } from "../apps/backend/src/search/engine.ts";
 import { DEFAULT_STUB_SEARCH_DATA, StubWebSearcher } from "../apps/backend/src/search/stub.ts";
 import { TavilyWebSearcher } from "../apps/backend/src/search/tavily.ts";
@@ -365,7 +364,7 @@ function report(results: TargetResult[], stamp: string, args: Args, threshold: n
 // ===== 実行 =====
 
 const args = parseArgs(process.argv.slice(2));
-const backend = await loadBackendConfig();
+const backend = await loadBenchServices();
 const bench = parseBenchConfig(await loadJsonConfig("bench"));
 const persona = await loadPersona();
 for (const name of persona.missing) {
@@ -388,7 +387,7 @@ if (args.search === "stub") {
   });
 } else if (args.search === "tavily") {
   const usage = new SearchUsage({
-    store: new FileUsageStore(`${REPO_ROOT}data/usage.json`),
+    store: new MemoryUsageStore(),
     clock: systemClock,
   });
   searcher = new TavilyWebSearcher({ config: backend.search, usage });

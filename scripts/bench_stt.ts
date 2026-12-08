@@ -1,6 +1,6 @@
-// 音声認識の比較のスクリプト。録音のセットを、設定の`stt.bench.models`のモデルごとに
+// 音声認識の比較のスクリプト。録音のセットを、設定の`services.stt.bench.models`のモデルごとに
 // `whisper-server`を起動し直して流し、認識結果・正解との文字の誤り率・かかった時間・
-// 捨てた数（理由別）を一覧にする。捨てる決まり文句としきい値は、設定の`stt.whisper`のとおり。
+// 捨てた数（理由別）を一覧にする。捨てる決まり文句としきい値は、設定の`services.stt.whisper`のとおり。
 //
 //   bun scripts/bench_stt.ts [--model 名前] [--exe whisper-serverのパス] [--models-dir フォルダ]
 //                            [--data 録音のフォルダ] [--timeout-ms 1回の上限] [--gpu-memory]
@@ -8,17 +8,17 @@
 //
 // 録音のセット：`data/stt_bench/`に、16kHzモノラルのWAV（`名前.wav`）と、正解の文（`名前.txt`、UTF-8）を
 // 同じ名前で置く。無音・雑音だけの録音は、`名前.txt`を空にする（何も出さないのが正しい）。
-// 実行ファイルとモデルのフォルダは、設定`stt.bench`（`config/backend.local.json`）か、引数で渡す。
+// 実行ファイルとモデルのフォルダは、設定`services.stt.bench`（マシンごとに`config/bench.local.json`で書く）か、引数で渡す。
 // `--timeout-ms`：1回の認識を待つ上限（初期値60000。本番の`stt.timeoutMs`より長く取り、遅いモデルも測れるようにする）。
 // `--gpu-memory`：Windowsの性能カウンターで、専用GPUメモリの増え方を測る（大きい方のアダプターの値）。
-// VAD：設定`stt.bench.vadModel`（`modelsDir`からの相対か絶対）があれば、`--vad -vm`を付けて起動する。
+// VAD：設定`services.stt.bench.vadModel`（`modelsDir`からの相対か絶対）があれば、`--vad -vm`を付けて起動する。
 //   `--no-vad`でVADなしにする。VADのしきい値などは`stt.bench.extraArgs`（例：`["-vt", "0.6"]`）で渡す。
-// `--logprob-threshold`：設定の`stt.whisper.logprobThreshold`の代わりに使うしきい値（0以下）。
+// `--logprob-threshold`：設定の`services.stt.whisper.logprobThreshold`の代わりに使うしきい値（0以下）。
 // 結果は`logs/bench/{日時}_stt.md`に書き、要約を表示する。
 
 import { mkdirSync, readdirSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
-import { loadBackendConfig, REPO_ROOT } from "../apps/backend/src/config.ts";
+import { loadBenchServices, REPO_ROOT } from "../apps/backend/src/config.ts";
 import { WhisperSpeechRecognizer } from "../apps/backend/src/stt/whisper.ts";
 import {
   characterErrorRate,
@@ -155,7 +155,7 @@ async function runModel(
   exe: string,
   modelsDir: string,
   clips: Clip[],
-  config: Awaited<ReturnType<typeof loadBackendConfig>>,
+  config: Awaited<ReturnType<typeof loadBenchServices>>,
   gpuMemory: boolean,
   timeoutMs: number,
   logDir: string,
@@ -351,7 +351,7 @@ function report(
 }
 
 const args = parseArgs(process.argv.slice(2));
-const loaded = await loadBackendConfig();
+const loaded = await loadBenchServices();
 const config = {
   ...loaded,
   stt: {
@@ -379,7 +379,7 @@ if (!args.noVad && bench.vadModel !== "") {
 }
 if (exe === "") {
   throw new Error(
-    "whisper-serverの実行ファイルが未設定です（--exe か、config/backend.local.json の stt.bench.executable）",
+    "whisper-serverの実行ファイルが未設定です（--exe か、config/bench.local.json の services.stt.bench.executable）",
   );
 }
 if (!(await Bun.file(exe).exists())) throw new Error(`whisper-serverが見つかりません: ${exe}`);

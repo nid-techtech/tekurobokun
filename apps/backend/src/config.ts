@@ -1,11 +1,11 @@
-// 設定ファイルの読み込み（imple 6節）。
+// 比較スクリプト（scripts/bench_*.ts）の設定の読み込みと、v8の外部サービスの実装が使う設定の型。
 // config/{name}.default.json をGitで管理し、同名の {name}.local.json があれば項目ごとに上書きする。
 // 上書きはオブジェクトを再帰的に合わせ、配列と値はまるごと置き換える。
+// backendの設定は wrangler.jsonc の vars に移した（imple 6節、T13-6）。ここに残るのは、
+// v8の外部サービス（llama-server・whisper-server・Tavily）を比較スクリプトで使うための設定で、
+// config/bench.default.json の services に置く。Phase 14で置き換えるときに消す。
 
 import { fileURLToPath } from "node:url";
-import { type ConsoleSettings, ROBOT_SOURCE } from "@tekurobokun/protocol";
-import { type FilterConfig, parseFilterConfig } from "./core/content_filter.ts";
-import type { PairingConfig } from "./core/device_auth.ts";
 import { LLM_ALIASES, type LlmAlias } from "./llm_alias.ts";
 
 /** リポジトリのルート（apps/backend/src から3つ上）。 */
@@ -31,7 +31,6 @@ export type LlmConfig = LlmModelConfig & {
 };
 
 export type SttConfig = {
-  provider: "whisper" | "stub";
   timeoutMs: number;
   whisper: {
     /** whisper-serverの接続先（末尾の / なし）。`/inference`と`/health`を呼ぶ */
@@ -43,7 +42,7 @@ export type SttConfig = {
     /** すべての区切りで`avg_logprob`がこれを下回ったら捨てる（0以下） */
     logprobThreshold: number;
   };
-  /** 音声認識の比較（scripts/bench_stt.ts）の設定。モデルのファイルは、マシンごとに`*.local.json`で書く */
+  /** 音声認識の比較（scripts/bench_stt.ts）の設定。モデルのファイルは、マシンごとに`bench.local.json`で書く */
   bench: {
     /** whisper-serverの実行ファイルのパス（空なら、比較スクリプトに--exeで渡す） */
     executable: string;
@@ -59,7 +58,6 @@ export type SttConfig = {
 };
 
 export type SearchConfig = {
-  provider: "tavily" | "stub";
   apiKey: string;
   maxResults: number;
   timeoutMs: number;
@@ -67,30 +65,12 @@ export type SearchConfig = {
 
 export type TtsConfig = { baseUrl: string; speaker: number };
 
-export type BackendConfig = {
-  /** 公開用ポートの待ち受け先（本番は127.0.0.1。LANから試すときだけ0.0.0.0） */
-  host: string;
-  port: number;
-  /** QRに入れる公開URL（末尾の / なし） */
-  publicUrl: string;
-  /** 管理用API（127.0.0.1だけで待ち受ける） */
-  admin: { port: number };
+/** 比較スクリプトが使う、v8の外部サービスの設定（config/bench.default.json の services） */
+export type BenchServicesConfig = {
   llm: LlmConfig & { models: Record<LlmAlias, LlmModelConfig>; activeAlias: LlmAlias };
-  tts: TtsConfig;
-  /** 入力元。consolesは設定のconsoleの名前、activeは起動時の入力元（robotかconsoleの名前） */
-  inputSources: { consoles: string[]; active: string };
-  pairing: PairingConfig;
   stt: SttConfig;
   search: SearchConfig;
   dialogue: { questionLoopThreshold: number };
-  session: { idleResetMs: number };
-  /** consoleへ送る設定（idleResetMsは、送るときにsession.idleResetMsから足す） */
-  console: Omit<ConsoleSettings, "idleResetMs">;
-  /** 話し中のタイムアウトの余裕（送った音声の長さの合計に足す） */
-  speakingGraceMs: number;
-  healthIntervalMs: number;
-  /** 入力ページに送る表示用の履歴の件数 */
-  historyDisplayTurns: number;
 };
 
 type Obj = Record<string, unknown>;
@@ -111,11 +91,6 @@ export async function loadJsonConfig(name: string, dir = CONFIG_DIR): Promise<un
   return (await local.exists()) ? mergeConfig(base, await local.json()) : base;
 }
 
-/** 禁止語リストと定型の返事（filter.default.json＋filter.local.json）。 */
-export async function loadFilterConfig(dir = CONFIG_DIR): Promise<FilterConfig> {
-  return parseFilterConfig(await loadJsonConfig("filter", dir));
-}
-
 class ConfigError extends Error {}
 
 function pick(v: Obj, path: string, check: (x: unknown) => boolean, expected: string): unknown {
@@ -127,43 +102,25 @@ function pick(v: Obj, path: string, check: (x: unknown) => boolean, expected: st
 
 const isStr = (x: unknown) => typeof x === "string";
 const isNonNeg = (x: unknown) => typeof x === "number" && Number.isFinite(x) && x >= 0;
-const isPort = (x: unknown) => Number.isInteger(x) && (x as number) >= 0 && (x as number) <= 65535;
 const isCount = (x: unknown) => Number.isInteger(x) && (x as number) >= 0;
 const isUrl = (x: unknown) => isStr(x) && /^https?:\/\/[^/]+/.test(x as string);
 const isBoolean = (x: unknown) => typeof x === "boolean";
 const isNonEmpty = (x: unknown) => isStr(x) && (x as string) !== "";
 const oneOf = (list: readonly string[]) => (x: unknown) => list.includes(x as string);
 
-/** 設定の形を確かめる。崩れていれば、どの項目かを示す例外を投げる。 */
-export function parseBackendConfig(raw: unknown): BackendConfig {
-  if (!isObj(raw)) throw new ConfigError("config: backend config must be an object");
-  const s = (path: string) => pick(raw, path, isStr, "a string") as string;
-  const n = (path: string) => pick(raw, path, isNonNeg, "a non-negative number") as number;
-  const c = (path: string) => pick(raw, path, isCount, "a non-negative integer") as number;
+/** 比較の設定（bench.default.json＋bench.local.json）の services の形を確かめる。崩れていれば、どの項目かを示す例外を投げる。 */
+export function parseBenchServices(raw: unknown): BenchServicesConfig {
+  if (!isObj(raw)) throw new ConfigError("config: bench config must be an object");
+  const s = (path: string) => pick(raw, `services.${path}`, isStr, "a string") as string;
+  const n = (path: string) =>
+    pick(raw, `services.${path}`, isNonNeg, "a non-negative number") as number;
+  const c = (path: string) =>
+    pick(raw, `services.${path}`, isCount, "a non-negative integer") as number;
+  const b = (path: string) => pick(raw, `services.${path}`, isBoolean, "a boolean") as boolean;
   const url = (path: string) =>
-    (pick(raw, path, isUrl, "an http(s) URL") as string).replace(/\/+$/, "");
-
-  const b = (path: string) => pick(raw, path, isBoolean, "a boolean") as boolean;
-  const port = (path: string) => pick(raw, path, isPort, "a port number") as number;
-
-  const consoles = pick(
-    raw,
-    "inputSources.consoles",
-    (x) => Array.isArray(x) && x.every(isNonEmpty),
-    "an array of non-empty strings",
-  ) as string[];
-  if (consoles.includes(ROBOT_SOURCE)) {
-    throw new ConfigError(`config: inputSources.consoles must not include "${ROBOT_SOURCE}"`);
-  }
-  if (new Set(consoles).size !== consoles.length) {
-    throw new ConfigError("config: inputSources.consoles has duplicates");
-  }
-  const active = s("inputSources.active");
-  if (active !== ROBOT_SOURCE && !consoles.includes(active)) {
-    throw new ConfigError(
-      `config: inputSources.active "${active}" must be "${ROBOT_SOURCE}" or one of inputSources.consoles`,
-    );
-  }
+    (pick(raw, `services.${path}`, isUrl, "an http(s) URL") as string).replace(/\/+$/, "");
+  const any = (path: string, check: (x: unknown) => boolean, expected: string) =>
+    pick(raw, `services.${path}`, check, expected);
 
   const model = (alias: LlmAlias): LlmModelConfig => ({
     model: s(`llm.models.${alias}.model`),
@@ -171,24 +128,13 @@ export function parseBackendConfig(raw: unknown): BackendConfig {
     temperature: n(`llm.models.${alias}.temperature`),
   });
   const models = { main: model("main"), sub: model("sub") };
-  const activeAlias = pick(
-    raw,
+  const activeAlias = any(
     "llm.activeAlias",
     oneOf(LLM_ALIASES),
     `one of ${LLM_ALIASES.join(", ")}`,
   ) as LlmAlias;
 
-  const adminPort = port("admin.port");
-  const publicPort = port("port");
-  if (adminPort !== 0 && adminPort === publicPort) {
-    throw new ConfigError("config: admin.port must differ from port");
-  }
-
   return {
-    host: pick(raw, "host", isNonEmpty, "a non-empty string") as string,
-    port: publicPort,
-    publicUrl: url("publicUrl"),
-    admin: { port: adminPort },
     llm: {
       baseUrl: url("llm.baseUrl"),
       ...models[activeAlias],
@@ -198,30 +144,17 @@ export function parseBackendConfig(raw: unknown): BackendConfig {
       models,
       activeAlias,
     },
-    tts: { baseUrl: url("tts.baseUrl"), speaker: c("tts.speaker") },
-    inputSources: { consoles, active },
-    pairing: {
-      codeTtlMs: n("pairing.codeTtlMs"),
-      maxFailures: c("pairing.maxFailures"),
-      failureWindowMs: n("pairing.failureWindowMs"),
-      lockMs: n("pairing.lockMs"),
-    },
     stt: {
-      provider: pick(raw, "stt.provider", oneOf(["whisper", "stub"]), "whisper or stub") as
-        | "whisper"
-        | "stub",
       timeoutMs: n("stt.timeoutMs"),
       whisper: {
         url: url("stt.whisper.url"),
-        language: pick(raw, "stt.whisper.language", isNonEmpty, "a non-empty string") as string,
-        hallucinations: pick(
-          raw,
+        language: any("stt.whisper.language", isNonEmpty, "a non-empty string") as string,
+        hallucinations: any(
           "stt.whisper.hallucinations",
           (x) => Array.isArray(x) && x.every(isNonEmpty),
           "an array of non-empty strings",
         ) as string[],
-        logprobThreshold: pick(
-          raw,
+        logprobThreshold: any(
           "stt.whisper.logprobThreshold",
           (x) => typeof x === "number" && Number.isFinite(x) && x <= 0,
           "a number of 0 or less",
@@ -230,14 +163,12 @@ export function parseBackendConfig(raw: unknown): BackendConfig {
       bench: {
         executable: s("stt.bench.executable"),
         modelsDir: s("stt.bench.modelsDir"),
-        extraArgs: pick(
-          raw,
+        extraArgs: any(
           "stt.bench.extraArgs",
           (x) => Array.isArray(x) && x.every(isStr),
           "an array of strings",
         ) as string[],
-        models: pick(
-          raw,
+        models: any(
           "stt.bench.models",
           (x) =>
             Array.isArray(x) &&
@@ -249,33 +180,16 @@ export function parseBackendConfig(raw: unknown): BackendConfig {
       },
     },
     search: {
-      provider: pick(raw, "search.provider", oneOf(["tavily", "stub"]), "tavily or stub") as
-        | "tavily"
-        | "stub",
       apiKey: s("search.apiKey"),
       maxResults: c("search.maxResults"),
       timeoutMs: n("search.timeoutMs"),
     },
     dialogue: { questionLoopThreshold: c("dialogue.questionLoopThreshold") },
-    session: { idleResetMs: n("session.idleResetMs") },
-    console: {
-      autosendMs: n("console.autosendMs"),
-      fontSizePx: n("console.fontSizePx"),
-      bottomInsetPx: n("console.bottomInsetPx"),
-      prompt: {
-        user: s("console.prompt.user"),
-        host: s("console.prompt.host"),
-        dir: s("console.prompt.dir"),
-      },
-    },
-    speakingGraceMs: n("speakingGraceMs"),
-    healthIntervalMs: n("healthIntervalMs"),
-    historyDisplayTurns: c("historyDisplayTurns"),
   };
 }
 
-export async function loadBackendConfig(dir = CONFIG_DIR): Promise<BackendConfig> {
-  return parseBackendConfig(await loadJsonConfig("backend", dir));
+export async function loadBenchServices(dir = CONFIG_DIR): Promise<BenchServicesConfig> {
+  return parseBenchServices(await loadJsonConfig("bench", dir));
 }
 
 /** 人格プロンプトのファイル。自己認識の事実（persona_self.md）を先に置く（imple 4節）。 */
@@ -289,7 +203,7 @@ export function hasBody(text: string): boolean {
 export type Persona = {
   /** 中身のあるファイルを順につないだもの。どれもなければnull */
   text: string | null;
-  /** ないか、見出しだけのファイル（起動時に知らせる） */
+  /** ないか、見出しだけのファイル（読み込むときに知らせる） */
   missing: string[];
 };
 

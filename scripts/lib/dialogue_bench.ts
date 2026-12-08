@@ -5,7 +5,7 @@
 import type { LlmConfig } from "../../apps/backend/src/config.ts";
 import { endsWithQuestion } from "../../apps/backend/src/core/anti_loop.ts";
 
-/** 接続先。name・baseUrlのほかは、書かなければbackendのllmの値。matchは読み込み中のモデルの確かめに使う */
+/** 接続先。name・baseUrlのほかは、書かなければservices.llmの値。matchは読み込み中のモデルの確かめに使う */
 export type BenchTarget = { name: string; match?: string } & Partial<LlmConfig>;
 export type BenchScript = { name: string; turns: string[] };
 export type QuestionType = { name: string; pattern: string };

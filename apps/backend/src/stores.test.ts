@@ -1,13 +1,9 @@
-import { afterAll, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { describe, expect, test } from "bun:test";
 import { bunSql } from "./bun_sql.ts";
 import { type ClearEntry, ConversationLog, type LogEntry } from "./core/conversation_log.ts";
 import type { DeviceRecord } from "./core/device_auth.ts";
 import { MemoryDeviceStore, MemoryLogStore, MemoryUsageStore } from "./core/memory.ts";
 import type { DeviceStore, LogStore, UsageStore } from "./core/runtime.ts";
-import { FileDeviceStore, FileLogStore, FileUsageStore, logFileName } from "./file_store.ts";
 import {
   migrate,
   SqlDeviceStore,
@@ -17,19 +13,9 @@ import {
   SqlUsageStore,
 } from "./worker/sql_store.ts";
 
-// 保存の実装（メモリ・ファイル・SQLite）が、core/runtime.tsのインターフェースのとおりに振る舞うか。
+// 保存の実装（メモリ・SQLite）が、core/runtime.tsのインターフェースのとおりに振る舞うか。
 // SQLiteは、Durable ObjectのSQL APIと同じ形をbun:sqliteで作って確かめる（bun_sql.ts）。
-// 後半は、ファイルの実装だけの振る舞い（v8のファイルの形）と、SQLiteの実装だけの振る舞い。
-
-const dirs: string[] = [];
-afterAll(() => {
-  for (const d of dirs) rmSync(d, { recursive: true, force: true });
-});
-function tempDir(): string {
-  const dir = mkdtempSync(join(tmpdir(), "tekurobo-store-"));
-  dirs.push(dir);
-  return dir;
-}
+// 後半は、SQLiteの実装だけの振る舞い。
 
 const record = (over: Partial<DeviceRecord> = {}): DeviceRecord => ({
   id: "d1",
@@ -70,7 +56,6 @@ function sqlite(): SqlExec {
 
 const deviceStores: [string, () => DeviceStore][] = [
   ["MemoryDeviceStore", () => new MemoryDeviceStore()],
-  ["FileDeviceStore", () => new FileDeviceStore(join(tempDir(), "data", "devices.json"))],
   ["SqlDeviceStore", () => new SqlDeviceStore(sqlite())],
 ];
 for (const [name, make] of deviceStores) {
@@ -110,7 +95,6 @@ for (const [name, make] of deviceStores) {
 
 const usageStores: [string, () => UsageStore][] = [
   ["MemoryUsageStore", () => new MemoryUsageStore()],
-  ["FileUsageStore", () => new FileUsageStore(join(tempDir(), "data", "usage.json"))],
   ["SqlUsageStore", () => new SqlUsageStore(sqlite())],
 ];
 for (const [name, make] of usageStores) {
@@ -130,7 +114,6 @@ for (const [name, make] of usageStores) {
 
 const logStores: [string, () => LogStore][] = [
   ["MemoryLogStore", () => new MemoryLogStore()],
-  ["FileLogStore", () => new FileLogStore(join(tempDir(), "logs"))],
   ["SqlLogStore", () => new SqlLogStore(sqlite())],
 ];
 for (const [name, make] of logStores) {
@@ -180,181 +163,6 @@ for (const [name, make] of logStores) {
     });
   });
 }
-
-describe("FileDeviceStore（ファイル）", () => {
-  test("data/devices.jsonに書き、作り直しても読み戻せる", () => {
-    const path = join(tempDir(), "data", "devices.json");
-    const store = new FileDeviceStore(path);
-    store.put(record());
-    store.put(record({ id: "d2" }));
-    expect(JSON.parse(readFileSync(path, "utf8"))).toHaveLength(2);
-    expect(new FileDeviceStore(path).list().map((r) => r.id)).toEqual(["d1", "d2"]);
-  });
-
-  test("崩れたファイルは、作るときに失敗する", () => {
-    const path = join(tempDir(), "devices.json");
-    writeFileSync(path, JSON.stringify([{ id: 1 }]));
-    expect(() => new FileDeviceStore(path)).toThrow("item 0");
-    writeFileSync(path, "{}");
-    expect(() => new FileDeviceStore(path)).toThrow("must be an array");
-  });
-
-  test("書けなければ例外を投げ、前の値のまま", () => {
-    const dir = tempDir();
-    const store = new FileDeviceStore(join(dir, "data", "devices.json"));
-    // 作ったあとで、保存先のフォルダの場所にファイルを置く
-    writeFileSync(join(dir, "data"), "");
-    expect(() => store.put(record())).toThrow();
-    expect(store.list()).toEqual([]);
-  });
-});
-
-describe("FileUsageStore（ファイル）", () => {
-  test("最後に数えた月をdata/usage.jsonに書き、作り直しても読み戻せる", () => {
-    const path = join(tempDir(), "data", "usage.json");
-    const store = new FileUsageStore(path);
-    store.add("2026-11", { searchCount: 2 });
-    expect(JSON.parse(readFileSync(path, "utf8"))).toEqual({
-      month: "2026-11",
-      searchCount: 2,
-      inputTokens: 0,
-      outputTokens: 0,
-    });
-    expect(new FileUsageStore(path).get("2026-11").searchCount).toBe(2);
-
-    // 月が変わったら、前の月は持たない（v8と同じ）
-    store.add("2026-12", { searchCount: 1 });
-    expect(new FileUsageStore(path).get("2026-11").searchCount).toBe(0);
-    expect(new FileUsageStore(path).get("2026-12").searchCount).toBe(1);
-  });
-
-  test("v8のファイル（トークン数なし）は、トークン数を0として読む", () => {
-    const path = join(tempDir(), "usage.json");
-    writeFileSync(path, JSON.stringify({ month: "2026-11", searchCount: 7 }));
-    expect(new FileUsageStore(path).get("2026-11")).toEqual({
-      searchCount: 7,
-      inputTokens: 0,
-      outputTokens: 0,
-    });
-  });
-
-  test("崩れたファイルは0から数え、知らせる。読めないファイルは黙って0から", () => {
-    const path = join(tempDir(), "usage.json");
-    const lines: string[] = [];
-    writeFileSync(path, JSON.stringify({ month: "2026-11", searchCount: -1 }));
-    expect(new FileUsageStore(path, { log: (l) => lines.push(l) }).get("2026-11").searchCount).toBe(
-      0,
-    );
-    expect(lines).toEqual([`warning: ${path} is malformed; counting from 0`]);
-    writeFileSync(path, "{broken");
-    expect(new FileUsageStore(path, { log: (l) => lines.push(l) }).get("2026-11").searchCount).toBe(
-      0,
-    );
-    expect(lines).toHaveLength(1);
-  });
-
-  test("書けなければ例外を投げる（数えた値はメモリに残す）", () => {
-    const dir = tempDir();
-    writeFileSync(join(dir, "not-a-dir"), "");
-    const store = new FileUsageStore(join(dir, "not-a-dir", "usage.json"));
-    expect(() => store.add("2026-11", { searchCount: 1 })).toThrow();
-    expect(store.get("2026-11").searchCount).toBe(1);
-  });
-});
-
-describe("FileLogStore（ファイル）", () => {
-  test("logFileName：JSTの日付のファイル名にする（UTCで前日の時刻でも、JSTの日付）", () => {
-    expect(logFileName("2026-11-14T08:59:59.000+09:00")).toBe("2026-11-14.jsonl");
-  });
-
-  test("日ごとのファイルに、1行1件のJSONを書いた順に追記する", () => {
-    const dir = join(tempDir(), "logs");
-    const store = new FileLogStore(dir);
-    const a = entry("2026-11-14T10:00:00.000+09:00", "1");
-    const b = clear("2026-11-14T10:05:00.000+09:00");
-    const c = entry("2026-11-15T00:00:01.000+09:00", "3");
-    for (const line of [a, b, c]) store.append(line);
-    expect(readFileSync(join(dir, "2026-11-14.jsonl"), "utf8")).toBe(
-      `${JSON.stringify(a)}\n${JSON.stringify(b)}\n`,
-    );
-    expect(readFileSync(join(dir, "2026-11-15.jsonl"), "utf8")).toBe(`${JSON.stringify(c)}\n`);
-  });
-
-  test("書いた行の項目はimple 7節のとおり", () => {
-    const dir = tempDir();
-    new FileLogStore(dir).append(entry("2026-11-14T10:00:00.000+09:00"));
-    const line = readFileSync(join(dir, "2026-11-14.jsonl"), "utf8").trim();
-    expect(Object.keys(JSON.parse(line))).toEqual([
-      "kind",
-      "at",
-      "source",
-      "via",
-      "input",
-      "stt",
-      "thinkingMs",
-      "raw",
-      "rawFirst",
-      "search",
-      "model",
-      "antiLoop",
-      "say",
-      "emotion",
-      "filtered",
-      "error",
-    ]);
-  });
-
-  test("書けなければ例外を投げる", () => {
-    const dir = tempDir();
-    writeFileSync(join(dir, "not-a-dir"), "");
-    const store = new FileLogStore(join(dir, "not-a-dir"));
-    expect(() => store.append(entry("2026-11-14T10:00:00.000+09:00"))).toThrow();
-  });
-
-  test("空行・崩れた行・日時のない行・ログでないファイルは、数えず書き出さない", () => {
-    const dir = tempDir();
-    const a = JSON.stringify(entry("2026-11-14T10:00:00.000+09:00", "a"));
-    const b = JSON.stringify(entry("2026-11-14T10:01:00.000+09:00", "b"));
-    writeFileSync(
-      join(dir, "2026-11-14.jsonl"),
-      `${a}\r\n{broken\n\n${JSON.stringify({ at: 1 })}\n${b}`,
-    );
-    writeFileSync(join(dir, "notes.txt"), a);
-    const store = new FileLogStore(dir);
-    expect(store.count()).toBe(2);
-    expect([...store.export()]).toEqual([a, b]);
-  });
-
-  test("消すとき、古い日のファイルは消し、境目の日のファイルは残る行だけで書き直す", () => {
-    const dir = tempDir();
-    const store = new FileLogStore(dir);
-    store.append(entry("2026-11-13T10:00:00.000+09:00"));
-    store.append(entry("2026-11-14T09:00:00.000+09:00", "before"));
-    store.append(entry("2026-11-14T11:00:00.000+09:00", "after"));
-    store.append(entry("2026-11-15T09:00:00.000+09:00"));
-    expect(store.deleteBefore("2026-11-14T10:00:00.000+09:00")).toBe(2);
-    expect(readdirSync(dir).sort()).toEqual(["2026-11-14.jsonl", "2026-11-15.jsonl"]);
-    expect(readFileSync(join(dir, "2026-11-14.jsonl"), "utf8")).toBe(
-      `${JSON.stringify(entry("2026-11-14T11:00:00.000+09:00", "after"))}\n`,
-    );
-  });
-
-  test("ConversationLogと合わせて：当日（JST）のファイルだけから表示用の履歴を読む（v8と同じ）", () => {
-    const dir = tempDir();
-    mkdirSync(join(dir, "none"));
-    const clock = { now: () => Date.parse("2026-11-13T23:30:00.000Z") };
-    const log = new ConversationLog({ store: new FileLogStore(dir), clock });
-    log.append(entry("2026-11-13T23:00:00.000+09:00", "yesterday"));
-    log.append(entry("2026-11-14T08:00:00.000+09:00", "today"));
-    expect(log.loadRecent(50).map((t) => t.text)).toEqual(["today"]);
-    expect(
-      new ConversationLog({ store: new FileLogStore(join(dir, "none")), clock }).loadRecent(50),
-    ).toEqual([]);
-    expect(
-      new ConversationLog({ store: new FileLogStore(join(dir, "missing")), clock }).loadRecent(50),
-    ).toEqual([]);
-  });
-});
 
 describe("SQLiteの保存（SQLiteだけ）", () => {
   test("表を作り直しても（2回目のmigrate）、保存した行は残る", () => {

@@ -227,7 +227,7 @@ export class Hub {
     const services = (options.services ?? stubServices)(this.usage);
     this.services = services;
 
-    // 禁止語。スタブのLLMのときは、差し替えを確かめるためのスタブの禁止語を足す（v8の--stubと同じ）。
+    // 禁止語。スタブのLLMのときは、差し替えを確かめるためのスタブの禁止語を足す（v8のスタブの起動と同じ）。
     // filter.local.jsonを合わせるのは、config/の生成のスクリプト（imple 6節）を作るとき。
     const filterConfig = parseFilterConfig(filterDefaults);
     if (config.llm.provider === "stub") filterConfig.words.push(...DEFAULT_STUB_DATA.filterWords);

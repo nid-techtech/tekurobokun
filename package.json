@@ -11,8 +11,6 @@
     "postinstall": "bun run --filter @tekurobokun/i18n compile",
     "typecheck": "bun run --filter \"*\" typecheck",
     "check": "bun scripts/check.ts",
-    "backend": "bun apps/backend/src/index.ts",
-    "backend:stub": "bun apps/backend/src/index.ts --stub",
     "backend:dev": "bun run --filter @tekurobokun/backend dev",
     "admin": "bun scripts/admin.ts",
     "console:dev": "bun run --filter @tekurobokun/console dev",

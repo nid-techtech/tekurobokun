@@ -3,10 +3,8 @@
   "version": "2.0.0",
   "private": true,
   "type": "module",
-  "main": "./src/index.ts",
+  "main": "./src/worker/index.ts",
   "scripts": {
-    "start": "bun src/index.ts",
-    "stub": "bun src/index.ts --stub",
     "dev": "wrangler dev --var 'access:{\"enabled\":false}'",
     "typecheck": "wrangler types && tsc -p . && tsc -p tsconfig.core.json && tsc -p tsconfig.worker.json"
   },

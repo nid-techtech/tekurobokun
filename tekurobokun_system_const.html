@@ -1,0 +1,198 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>テクロボくん システム構成（v9：Cloudflare に置いた版）</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=M+PLUS+1+Code:wght@400;700&display=swap">
+<style>
+/* レイアウト：左から「会場 → Cloudflare → 外部のAPI」と並べ、会話1回の流れだけを色で追う */
+:root {
+  --bg: #f3f4f1;
+  --surface: #fbfbf9;
+  --ink: #16181d;
+  --muted: #5d626c;
+  --rule-faint: #c9ccd1;
+  --accent: #2440c8;
+  --font: "M PLUS 1 Code", "Osaka-Mono", "MS Gothic", monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0e1116; --surface: #151a21; --ink: #e6e9ee; --muted: #98a0ab; --rule-faint: #2b323c; --accent: #8ea2ff;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0e1116; --surface: #151a21; --ink: #e6e9ee; --muted: #98a0ab; --rule-faint: #2b323c; --accent: #8ea2ff;
+  color-scheme: dark;
+}
+body { margin: 0; background: var(--bg); color: var(--ink); font-family: var(--font); font-size: 15px; line-height: 1.6; }
+.page {
+  max-width: 1280px; margin: 0 auto;
+  padding-block: 32px 48px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  display: grid; gap: 28px;
+}
+h1 { margin: 0; font-size: 1.75rem; font-weight: 700; text-wrap: balance; }
+.lede { margin: 6px 0 0; color: var(--muted); max-width: 70ch; }
+figure { margin: 0; display: grid; gap: 12px; }
+.scroll { overflow-x: auto; background: var(--surface); border: 1px solid var(--rule-faint); }
+svg.diagram { display: block; width: 100%; min-width: 1000px; height: auto; color: var(--ink); }
+svg.diagram text { fill: currentColor; font-family: var(--font); }
+svg.diagram .muted { fill: var(--muted); }
+svg.diagram .host { fill: none; stroke: currentColor; stroke-width: 2; }
+svg.diagram .box { fill: var(--surface); stroke: currentColor; stroke-width: 1.5; }
+svg.diagram .module { fill: var(--bg); stroke: currentColor; stroke-width: 1; }
+svg.diagram .dashed { stroke-dasharray: 6 5; }
+svg.diagram .zone { fill: none; stroke: var(--muted); stroke-width: 1.5; stroke-dasharray: 3 5; }
+svg.diagram .wire { fill: none; stroke: currentColor; stroke-width: 1.5; }
+svg.diagram .flow { fill: none; stroke: var(--accent); stroke-width: 2.5; }
+svg.diagram .arrowhead-accent { fill: var(--accent); }
+svg.diagram .flow-label { fill: var(--accent); font-weight: 700; }
+svg.diagram .off { stroke: var(--muted); }
+svg.diagram .off-text { fill: var(--muted); }
+figcaption { color: var(--muted); max-width: 80ch; }
+.swatch { display: inline-block; width: 1.6em; height: 0; border-top: 3px solid var(--accent); vertical-align: middle; margin-right: 0.4em; }
+.notes { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 28px; }
+.notes h2 { margin: 0 0 8px; font-size: 1.05rem; border-top: 3px solid var(--ink); padding-top: 8px; }
+.notes ol, .notes ul { margin: 0; padding-left: 1.4em; display: grid; gap: 6px; }
+.notes li { min-width: 0; }
+code { font-family: var(--font); color: var(--accent); }
+</style>
+</style>
+</head>
+<body>
+<div class="page">
+  <header>
+    <h1>テクロボくん システム構成（v9：Cloudflare に置いた版）</h1>
+    <p class="lede">会場には機体と console だけを置き、考える処理・声を作る処理・記録はすべて Cloudflare に置く。機体は Cloudflare の Worker に WebSocket（WSS）でつながり、Worker の先の Durable Object が会話を進める。音声認識は Workers AI、返事と検索は Claude API（Web 検索ツール）、声は Containers の VOICEVOX。API キーは Workers の Secrets にだけ置き、機体には持たせない。自宅のバックエンドPCとランチャーは使わない。</p>
+  </header>
+
+  <figure>
+    <div class="scroll">
+      <svg class="diagram" viewBox="0 0 1240 740" role="img" aria-label="会場の機体が、無音で区切った発話を Cloudflare の Worker に WSS で送る。Worker は Durable Object に渡し、Durable Object は Workers AI で文字にし、Claude API に問い合わせ、必要なら同じ問い合わせの中で Web 検索をする。Containers の VOICEVOX で声にして、表情・字幕・声を機体へ返す。console と管理ページは Worker が配信し、管理ページは Cloudflare Access で守る。">
+        <defs>
+          <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="arrowhead-accent"/></marker>
+          <marker id="arrow-ink" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="currentColor"/></marker>
+        </defs>
+
+        <!-- 会場 -->
+        <rect class="zone" x="20" y="30" width="320" height="690"/>
+        <text x="34" y="56" font-size="16" font-weight="700">会場（モバイルルーター）</text>
+        <rect class="box" x="40" y="76" width="280" height="250"/>
+        <text x="54" y="100" font-size="15" font-weight="700">機体（Core m7）apps/robot</text>
+        <text x="54" y="120" font-size="12" class="muted">Tauri・キオスク表示</text>
+        <rect class="module" x="54" y="134" width="252" height="30"/><text x="64" y="154" font-size="12">VoiceCapture（無音検出・半二重）</text>
+        <rect class="module" x="54" y="172" width="252" height="30"/><text x="64" y="192" font-size="12">FacialEngine・再生・字幕</text>
+        <rect class="module" x="54" y="210" width="252" height="30"/><text x="64" y="230" font-size="12">RobotLink（トークン・再接続）</text>
+        <rect class="module" x="54" y="248" width="252" height="30"/><text x="64" y="268" font-size="12">PairingScanner（QR）</text>
+        <rect class="module" x="54" y="286" width="252" height="30"/><text x="64" y="306" font-size="12">Drive・GesturePlayer・SerialLink</text>
+        <rect class="box" x="40" y="346" width="280" height="64"/>
+        <text x="54" y="372" font-size="13" font-weight="700">Arduino・TB6612・履帯</text>
+        <text x="54" y="394" font-size="12" class="muted">Hardware rev1（別リポジトリ）</text>
+        <line class="wire" x1="180" y1="326" x2="180" y2="346"/>
+        <rect class="box" x="40" y="440" width="280" height="110"/>
+        <text x="54" y="464" font-size="15" font-weight="700">console apps/console</text>
+        <text x="54" y="486" font-size="12" class="muted">タブレット・スマホの PWA</text>
+        <text x="54" y="506" font-size="12" class="muted">普段はログの表示専用</text>
+        <rect class="box" x="40" y="580" width="280" height="110"/>
+        <text x="54" y="604" font-size="15" font-weight="700">管理ページ apps/admin</text>
+        <text x="54" y="626" font-size="12" class="muted">スタッフのスマホのブラウザ</text>
+        <text x="54" y="646" font-size="12" class="muted">入力元・マイク・登録コード・状態</text>
+
+        <!-- Cloudflare -->
+        <rect class="zone" x="380" y="30" width="560" height="690"/>
+        <text x="394" y="56" font-size="16" font-weight="700">Cloudflare（Workers Paid）</text>
+        <rect class="box" x="400" y="76" width="520" height="84"/>
+        <text x="414" y="100" font-size="15" font-weight="700">Worker apps/backend（tekurobo.nid-techtech.com）</text>
+        <text x="414" y="122" font-size="12" class="muted">console・管理ページの静的配信 / WSS の受け口 / 管理 API</text>
+        <text x="414" y="142" font-size="12" class="muted">Secrets：ANTHROPIC_API_KEY</text>
+        <rect class="box" x="400" y="190" width="520" height="300"/>
+        <text x="414" y="214" font-size="15" font-weight="700">Durable Object RobotHub（SQLite・1台に1つ）</text>
+        <rect class="module" x="414" y="228" width="246" height="30"/><text x="424" y="248" font-size="12">ConversationSession</text>
+        <rect class="module" x="666" y="228" width="240" height="30"/><text x="676" y="248" font-size="12">InputSourceRegistry</text>
+        <rect class="module" x="414" y="266" width="246" height="30"/><text x="424" y="286" font-size="12">SpeechRecognizer</text>
+        <rect class="module" x="666" y="266" width="240" height="30"/><text x="676" y="286" font-size="12">DialogueEngine</text>
+        <rect class="module" x="414" y="304" width="246" height="30"/><text x="424" y="324" font-size="12">TtsEngine</text>
+        <rect class="module" x="666" y="304" width="240" height="30"/><text x="676" y="324" font-size="12">AddresseeGate</text>
+        <rect class="module" x="414" y="342" width="246" height="30"/><text x="424" y="362" font-size="12">DeviceAuth</text>
+        <rect class="module" x="666" y="342" width="240" height="30"/><text x="676" y="362" font-size="12">ConversationLog（3か月）</text>
+        <rect class="module" x="414" y="380" width="246" height="30"/><text x="424" y="400" font-size="12">ServiceHealth</text>
+        <rect class="module" x="666" y="380" width="240" height="30"/><text x="676" y="400" font-size="12">ContentFilter（禁止語）</text>
+        <text x="414" y="440" font-size="12" class="muted">WebSocket Hibernation で、待っている間は課金されない</text>
+        <text x="414" y="460" font-size="12" class="muted">packages/protocol の PROTOCOL_VERSION を接続時に照合</text>
+        <rect class="box" x="400" y="540" width="240" height="84"/>
+        <text x="414" y="564" font-size="14" font-weight="700">Workers AI</text>
+        <text x="414" y="586" font-size="12">whisper-large-v3-turbo</text>
+        <text x="414" y="606" font-size="12" class="muted">日本語固定・VAD あり</text>
+        <rect class="box" x="680" y="540" width="240" height="84"/>
+        <text x="694" y="564" font-size="14" font-weight="700">Containers</text>
+        <text x="694" y="586" font-size="12">VOICEVOX ENGINE 0.25.2</text>
+        <text x="694" y="606" font-size="12" class="muted">使わないと休止・起こして使う</text>
+        <rect class="box dashed" x="400" y="648" width="520" height="52"/>
+        <text x="414" y="672" font-size="13" font-weight="700">Cloudflare Access</text>
+        <text x="414" y="690" font-size="12" class="muted">/admin と管理 API を、スタッフのメールアドレスで守る</text>
+
+        <!-- 外部 -->
+        <rect class="zone" x="980" y="30" width="240" height="690"/>
+        <text x="994" y="56" font-size="16" font-weight="700">外部の API</text>
+        <rect class="box" x="1000" y="220" width="200" height="120"/>
+        <text x="1014" y="244" font-size="14" font-weight="700">Claude API</text>
+        <text x="1014" y="266" font-size="12">Claude Haiku 5.5</text>
+        <text x="1014" y="286" font-size="12" class="muted">respond ツールで</text><text x="1014" y="306" font-size="12" class="muted">{reply, say, emotion, gesture}</text>
+        <text x="1014" y="330" font-size="12" class="muted">web_search（1ターン1回）</text>
+
+        <!-- 配信と管理（黒） -->
+        <line class="wire" x1="320" y1="495" x2="400" y2="140" marker-end="url(#arrow-ink)"/>
+        <line class="wire" x1="320" y1="635" x2="400" y2="674" marker-end="url(#arrow-ink)"/>
+        <line class="wire" x1="390" y1="674" x2="390" y2="150"/>
+        <line class="wire" x1="660" y1="160" x2="660" y2="190" marker-end="url(#arrow-ink)"/>
+
+        <!-- 会話1回の流れ（色） -->
+        <line class="flow" x1="320" y1="150" x2="400" y2="110" marker-end="url(#arrow)"/>
+        <text x="330" y="118" font-size="12" class="flow-label">①</text>
+        <line class="flow" x1="520" y1="490" x2="520" y2="540" marker-end="url(#arrow)"/>
+        <text x="528" y="522" font-size="12" class="flow-label">②</text>
+        <line class="flow" x1="920" y1="262" x2="1000" y2="262" marker-end="url(#arrow)"/>
+        <text x="950" y="254" font-size="12" class="flow-label">③</text>
+        <line class="flow" x1="1100" y1="340" x2="1100" y2="400"/><line class="flow" x1="1100" y1="400" x2="1060" y2="400"/><line class="flow" x1="1060" y1="400" x2="1060" y2="342" marker-end="url(#arrow)"/>
+        <text x="1108" y="380" font-size="12" class="flow-label">④ 検索</text>
+        <line class="flow" x1="800" y1="490" x2="800" y2="540" marker-end="url(#arrow)"/>
+        <text x="808" y="522" font-size="12" class="flow-label">⑤</text>
+        <line class="flow" x1="400" y1="300" x2="320" y2="190" marker-end="url(#arrow)"/>
+        <text x="340" y="262" font-size="12" class="flow-label">⑥</text>
+      </svg>
+    </div>
+    <figcaption><span class="swatch" aria-hidden="true"></span>色の付いた矢印が、来場者の発言1回で動く経路（①〜⑥）。黒い矢印は配信と管理。点線の箱は守りの仕組み（Access）。機体と Arduino の間はシリアル（USB）で、クラウドを通らない。身振りはクラウドから gesture の種類だけが届き、旋回の指示は機体が作る。</figcaption>
+  </figure>
+
+  <div class="notes">
+    <section>
+      <h2>会話1回の流れ</h2>
+      <ol>
+        <li>機体のマイクの音声を、無音で区切って1発話ずつ WAV にし、Worker を通して RobotHub へ送る（WSS）。テクロボくんが話している間はマイクを止める</li>
+        <li><code>SpeechRecognizer</code> が Workers AI の whisper-large-v3-turbo で文字にする。決まり文句だけ・確からしさが低いものは捨てて待機に戻る。禁止語を検査し、全員に「考え中」を知らせる</li>
+        <li><code>DialogueEngine</code> が Claude API に人格・履歴と <code>web_search</code>・<code>respond</code> のツールを送る。<code>reply</code> が false なら返事をせず待機に戻る</li>
+        <li>Claude が検索を始めたら（<code>server_tool_use</code>）、機体に定型の前置き（「ちょっと調べてみるね」）を話させ、調べ中の顔に検索語を出す。Claude は同じ問い合わせの中で結果を読み、<code>respond</code> で返事を返す。出典は console に出す</li>
+        <li><code>TtsEngine</code> が返事を文に分け、1文ずつ Containers の VOICEVOX で WAV にする</li>
+        <li>機体へ表情・身振り・字幕・WAV を文ごとに、console へログの行を送る。機体が最後の文の再生終了を返すと「待機中」に戻り、マイクを開く</li>
+      </ol>
+    </section>
+    <section>
+      <h2>つなぎ方の決まりごと</h2>
+      <ul>
+        <li>機体と console は、登録コード（管理ページに出る、短命・1回限り）をトークンと交換して接続する。機体は QR をカメラで、console は文字で入れる</li>
+        <li>管理ページと管理 API は Cloudflare Access で守り、Worker でも Access の JWT を確かめる。トークンを持つ機体・console からは管理 API を呼べない</li>
+        <li>API キーは Workers の Secrets にだけ置く。機体・console・リポジトリには置かない</li>
+        <li>機体・console は接続時に <code>PROTOCOL_VERSION</code> を送り、RobotHub と食い違えば接続を断って知らせる</li>
+        <li>回線か外部の API が止まると、機体は眠っている顔、console は「つながっていません」、管理ページは帯で知らせる</li>
+        <li>Minecraft 連携とレジは、この図の外（別のリポジトリ）。つなぐときは protocol の番号で互換を取る</li>
+      </ul>
+    </section>
+  </div>
+</div>
+</body>
+</html>

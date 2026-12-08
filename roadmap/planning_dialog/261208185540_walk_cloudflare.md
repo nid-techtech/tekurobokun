@@ -259,8 +259,10 @@
   - 依存: T13-7
   - 実施: Sonnet・low
   - メモ: `bun run check`が全部通った（i18nのコンパイル・tsc・Biome・bun test・i18n・トークン）
-- [ ] W13-2 【エージェント】`wrangler dev`（スタブ）で、結合を確かめる：登録コードの発行とトークンへの交換（60秒・1回限り）、端末の無効化で接続が切れること、失敗の制限（`CF-Connecting-IP`）、consoleの文字での会話と機体の`voice`での会話（スタブ）、90秒の無音での履歴の区切り、`RobotHub`が休止から戻っても端末・入力元・履歴が保たれること、`PROTOCOL_VERSION`の食い違いで切断されること、Accessの確認を有効にしたときJWTのない管理用APIが拒まれること、会話ログの書き出しと3か月より古い行の削除（時刻を注入した単体テスト）
+- [x] W13-2 【エージェント】`wrangler dev`（スタブ）で、結合を確かめる：登録コードの発行とトークンへの交換（60秒・1回限り）、端末の無効化で接続が切れること、失敗の制限（`CF-Connecting-IP`）、consoleの文字での会話と機体の`voice`での会話（スタブ）、90秒の無音での履歴の区切り、`RobotHub`が休止から戻っても端末・入力元・履歴が保たれること、`PROTOCOL_VERSION`の食い違いで切断されること、Accessの確認を有効にしたときJWTのない管理用APIが拒まれること、会話ログの書き出しと3か月より古い行の削除（時刻を注入した単体テスト）
   - 依存: W13-1
+  - 実施: Opus・high
+  - メモ: 別のポート（8797）と空の保存先（`--persist-to`）の`wrangler dev`に、WebSocketと管理用APIを叩く使い捨てのスクリプトでつなぎ、36項目すべて通過（timeoutは既定のまま実時間で待った）。登録：発行201・期限約60秒・2回目invalid・61秒後expired、同じ`CF-Connecting-IP`で5回失敗後は正しいコードでもrate_limited・別の接続元は通る、名前の違うトークンはinvalid。無効化：204・close 4001・再接続でrevoked。会話：consoleの文字→返事、機体の`voice`（1.5秒のWAV）→文字→返事→speech 2文→playback_doneで待機中。版：`protocol: 2`も版のないhelloもprotocol_mismatch・close 4002。90秒の無音で`history_cleared`（idle）を機体とconsoleに配信。書き出し：発言2行と区切り1行、崩れた日付は400。休止：ローカルで休止を起こせないため、同じ保存先で`wrangler dev`を起動し直し（constructorが走り直す）、端末・入力元（tablet）・マイクの一時停止・身振りの停止・会話ログの件数・表示用の履歴が保たれ、トークンで会話が続くことを確かめた（LLMに渡す履歴と登録コードの読み直しは`hub.test.ts`の「休止から戻る」）。Access：有効（ダミーのチームと`aud`）でJWTなし401（`/admin/events`も）、不正なJWT 403、別のサイト403、consoleの配信は200。3か月より古い行の削除は`hub.test.ts`の時刻を注入したテスト（90日の境界）で通過
 - [ ] W13-3 【ユーザー】開発機の`wrangler dev`に、機体アプリとタブレット・スマホのconsoleをLANでつなぎ、QRとコードで登録でき、スタブで会話できることを確かめる
   - 依存: W13-2
   - 画面: S02g, S01i, S01h
